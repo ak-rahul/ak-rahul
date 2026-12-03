@@ -1,91 +1,58 @@
 <a href="https://ak-rahul.vercel.app">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.svg">
-    <img alt="AK Rahul, AI developer and agentic systems engineer" src="assets/header-light.svg" width="100%">
+    <img alt="AK Rahul, AI developer and M.Tech student at CUSAT. Below: a trace of one DrRepo audit, from cloning the repository through five parallel analyst agents to the scored report." src="assets/header-light.svg" width="100%">
   </picture>
 </a>
 
-<p align="center"><samp>
-<a href="https://ak-rahul.vercel.app">portfolio</a> ·
-<a href="https://www.linkedin.com/in/ak-rahul">linkedin</a> ·
-<a href="https://pypi.org/project/banana-bench/">pypi</a> ·
-<a href="https://huggingface.co/AK-Rahul">hugging face</a> ·
-<a href="mailto:akrahul@pg.cusat.ac.in">email</a>
-</samp></p>
+I build multi-agent systems in Python, mostly with LangChain, LangGraph and RAG. The trace above is [DrRepo](https://github.com/ak-rahul/DrRepo): it runs real scanners over a repository, lets a lead investigator agent decide which areas need a deep look, and has five analyst agents and a critic turn the results into one scored report.
 
-I build multi-agent AI systems in Python, mostly with LangChain, LangGraph and RAG.
+I'm doing an M.Tech in Data Science & AI at CUSAT. I've also done NLP research at NIT Calicut, where my event-recognition model reached 95.4% micro-F1. I'm open to full-time roles, freelance work and collaborations: see [my portfolio](https://ak-rahul.vercel.app), find me on [LinkedIn](https://www.linkedin.com/in/ak-rahul) and [Hugging Face](https://huggingface.co/AK-Rahul), or [write to me](mailto:akrahul@pg.cusat.ac.in).
 
-- **Now:** Agentic AI Intern at Bosch Global Software Technologies. I'm building a developer agent that reads the logs of failed Azure Pipelines builds, finds the root cause and opens a pull request with the fix.
-- **Studying:** M.Tech in Data Science & AI at CUSAT.
-- **Before:** NLP research at NIT Calicut. My event-recognition model reached 95.4% micro-F1.
-- **Open to:** full-time roles, freelance work and collaborations.
+## Things I've built
 
-### Selected work
+<a href="https://github.com/ak-rahul/banana-bench"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/project-banana-bench-dark.svg"><img alt="banana-bench: 70+ benchmark functions for testing optimization algorithms, published on PyPI." src="assets/project-banana-bench-light.svg" width="49.5%"></picture></a>
+<a href="https://github.com/ak-rahul/DrRepo"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/project-drrepo-dark.svg"><img alt="DrRepo: multi-agent platform that runs a health check on any GitHub repository and suggests fixes." src="assets/project-drrepo-light.svg" width="49.5%"></picture></a>
 
-<table>
-<tr>
-<td width="50%" valign="top">
-<a href="https://github.com/ak-rahul/banana-bench"><b>banana-bench</b></a><br>
-Python package of 70+ benchmark functions for testing optimization algorithms. Published on <a href="https://pypi.org/project/banana-bench/">PyPI</a>.<br>
-<sub><samp>python · optimization · pypi</samp></sub>
-</td>
-<td width="50%" valign="top">
-<a href="https://github.com/ak-rahul/DrRepo"><b>DrRepo</b></a><br>
-Multi-agent platform that runs a full health check on any GitHub repository and recommends fixes for docs, metadata and practices.<br>
-<sub><samp>multi-agent · rag · streamlit</samp></sub>
-</td>
-</tr>
-<tr>
-<td valign="top">
-<a href="https://github.com/ak-rahul/totally-not-sarcastic"><b>totally-not-sarcastic</b></a><br>
-Context-aware sarcasm detection with RoBERTa, trained on Reddit SARC. <a href="https://huggingface.co/spaces/AK-Rahul/totally-not-sarcastic">Live on Hugging Face Spaces</a>.<br>
-<sub><samp>transformers · nlp · gradio</samp></sub>
-</td>
-<td valign="top">
-<a href="https://github.com/ak-rahul/lecture-gpt"><b>lecture-gpt</b></a><br>
-Turns lecture PDFs and YouTube videos into study sessions: streaming AI tutor, flashcards, quizzes and concept maps.<br>
-<sub><samp>next.js · groq · d3</samp></sub>
-</td>
-</tr>
-<tr>
-<td valign="top">
-<a href="https://github.com/ak-rahul/KrishiSight"><b>KrishiSight</b></a><br>
-Price prediction for Indian agricultural commodity markets, using an ensemble of Random Forest, XGBoost and LightGBM.<br>
-<sub><samp>ml · xgboost · gradio</samp></sub>
-</td>
-<td valign="top">
-<a href="https://github.com/ak-rahul/Steganography-Project"><b>Steganography-Project</b></a><br>
-Desktop app that hides messages in images (LSB, PVD, LSB-Match) with AES-256 and built-in steganalysis.<br>
-<sub><samp>python · cryptography</samp></sub>
-</td>
-</tr>
-</table>
+<a href="https://huggingface.co/spaces/AK-Rahul/totally-not-sarcastic"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/project-totally-not-sarcastic-dark.svg"><img alt="totally-not-sarcastic: context-aware sarcasm detection with RoBERTa, live on Hugging Face." src="assets/project-totally-not-sarcastic-light.svg" width="49.5%"></picture></a>
+<a href="https://github.com/ak-rahul/kanban-task-manager"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/project-kanban-task-manager-dark.svg"><img alt="kanban-task-manager: real-time Kanban boards with authentication, built on Next.js and Supabase." src="assets/project-kanban-task-manager-light.svg" width="49.5%"></picture></a>
 
-### Recently pushed
+<a href="https://github.com/ak-rahul/KrishiSight"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/project-krishisight-dark.svg"><img alt="KrishiSight: forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM." src="assets/project-krishisight-light.svg" width="49.5%"></picture></a>
+<a href="https://github.com/ak-rahul/Steganography-Project"><picture><source media="(prefers-color-scheme: dark)" srcset="assets/project-steganography-project-dark.svg"><img alt="Steganography-Project: hides messages in image pixels with AES-256 and built-in steganalysis." src="assets/project-steganography-project-light.svg" width="49.5%"></picture></a>
+
+## Recently pushed
 
 <!-- recent:start -->
+<table>
+<tr><td><a href="https://github.com/ak-rahul/kaggle-arena"><b>kaggle-arena</b></a></td><td>Kaggle competitions, hackathons and practice: code, validation write-ups and what didn&#x27;t work</td><td>1&nbsp;Dec&nbsp;2026</td></tr>
+<tr><td><a href="https://github.com/ak-rahul/banana-bench"><b>banana-bench</b></a></td><td>Python</td><td>28&nbsp;Nov&nbsp;2026</td></tr>
+<tr><td><a href="https://github.com/ak-rahul/portfolio"><b>portfolio</b></a></td><td>Personal portfolio </td><td>28&nbsp;Nov&nbsp;2026</td></tr>
+<tr><td><a href="https://github.com/ak-rahul/DrRepo"><b>DrRepo</b></a></td><td>Multi-agent AI platform for analyzing GitHub repositories and delivering actionable recommendations</td><td>27&nbsp;Nov&nbsp;2026</td></tr>
+<tr><td><a href="https://github.com/ak-rahul/optimization-benchmarks"><b>optimization-benchmarks</b></a></td><td>A comprehensive Python package with 50+ benchmark functions for optimization algorithms</td><td>16&nbsp;Aug&nbsp;2026</td></tr>
+<tr><td><a href="https://github.com/ak-rahul/resultflow"><b>resultflow</b></a></td><td>Student result &amp; CGPA management system — Spring Boot · MySQL · Thymeleaf · JUnit</td><td>15&nbsp;May&nbsp;2026</td></tr>
+</table>
 <!-- recent:end -->
 
-### Toolbox
+## What I work with
 
-| | |
-|---|---|
-| **Agents & LLMs** | LangChain · LangGraph · RAG · vector DBs · OpenAI · Gemini · Groq |
-| **ML** | PyTorch · Hugging Face Transformers · scikit-learn · XGBoost · LightGBM |
-| **Web** | Next.js · React · TypeScript · FastAPI · Streamlit · Gradio |
-| **Infra & data** | Docker · GitHub Actions · Supabase · MongoDB · Firebase |
-| **Languages** | Python · TypeScript · Java · C · C++ · SQL |
+<table>
+<tr><td><b>Agents and LLMs</b></td><td>LangChain, LangGraph, RAG, vector databases, OpenAI, Gemini, Groq</td></tr>
+<tr><td><b>Machine learning</b></td><td>PyTorch, Hugging Face Transformers, scikit-learn, XGBoost, LightGBM</td></tr>
+<tr><td><b>Web</b></td><td>Next.js, React, TypeScript, FastAPI, Streamlit, Gradio</td></tr>
+<tr><td><b>Infrastructure</b></td><td>Docker, GitHub Actions, Supabase, MongoDB, Firebase</td></tr>
+<tr><td><b>Languages</b></td><td>Python, TypeScript, Java, C, C++, SQL</td></tr>
+</table>
 
-### Activity
+## On GitHub
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/stats-dark.svg">
-  <img alt="Repo, star and follower counts, and top languages" src="assets/stats-light.svg" width="100%">
+  <img alt="Public repository, star and follower counts, and the share of code by language." src="assets/stats-light.svg" width="100%">
 </picture>
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ak-rahul/ak-rahul/output/snake-dark.svg">
-  <img alt="Contribution graph being eaten by a snake" src="https://raw.githubusercontent.com/ak-rahul/ak-rahul/output/snake.svg" width="100%">
+  <img alt="My contribution graph, being eaten by a snake." src="https://raw.githubusercontent.com/ak-rahul/ak-rahul/output/snake.svg" width="100%">
 </picture>
 
-<sub>The header, stats card and recent list are rebuilt daily by <a href="scripts/build.py">scripts/build.py</a> from the GitHub API. No third-party widgets, so nothing here goes down when someone else's server does.</sub>
+<sub>Every image here is drawn by <a href="scripts/build.py">scripts/build.py</a> from the GitHub API and rebuilt daily, so none of it depends on a third-party widget staying up.</sub>
