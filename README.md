@@ -27,7 +27,7 @@ I'm doing an M.Tech in Data Science & AI at CUSAT. I've also done NLP research a
 <tr><td><a href="https://github.com/ak-rahul/kaggle-arena"><b>kaggle-arena</b></a></td><td>Kaggle competitions, hackathons and practice: code, validation write-ups and what didn&#x27;t work</td><td>1&nbsp;Dec&nbsp;2026</td></tr>
 <tr><td><a href="https://github.com/ak-rahul/banana-bench"><b>banana-bench</b></a></td><td>Python</td><td>28&nbsp;Nov&nbsp;2026</td></tr>
 <tr><td><a href="https://github.com/ak-rahul/portfolio"><b>portfolio</b></a></td><td>Personal portfolio </td><td>28&nbsp;Nov&nbsp;2026</td></tr>
-<tr><td><a href="https://github.com/ak-rahul/DrRepo"><b>DrRepo</b></a></td><td>Multi-agent AI platform for analyzing GitHub repositories and delivering actionable recommendations</td><td>27&nbsp;Nov&nbsp;2026</td></tr>
+<tr><td><a href="https://github.com/ak-rahul/DrRepo"><b>DrRepo</b></a></td><td>Multi-agent AI platform for analyzing GitHub repositories and delivering actionable recommendations to improve documentation, metadata, and open-source best practices</td><td>28&nbsp;Nov&nbsp;2026</td></tr>
 <tr><td><a href="https://github.com/ak-rahul/optimization-benchmarks"><b>optimization-benchmarks</b></a></td><td>A comprehensive Python package with 50+ benchmark functions for optimization algorithms</td><td>16&nbsp;Aug&nbsp;2026</td></tr>
 <tr><td><a href="https://github.com/ak-rahul/resultflow"><b>resultflow</b></a></td><td>Student result &amp; CGPA management system — Spring Boot · MySQL · Thymeleaf · JUnit</td><td>15&nbsp;May&nbsp;2026</td></tr>
 </table>
