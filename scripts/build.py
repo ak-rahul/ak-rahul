@@ -1,9 +1,9 @@
 """Draw every image in the profile README, in a light and a dark version.
 
-  header-*.svg          name, roles, and a trace of one DrRepo audit
+  header-*.svg          poster: name, one line, and my last year on GitHub as a halftone
   section-work-*.svg    title over the project cards
   project-<repo>-*.svg  one card per featured project, each with its own drawing
-  activity-*.svg        recent repositories on a twelve-month timeline
+  activity-*.svg        the days I committed to recent repositories, over twelve months
   stack-*.svg           the tools I work with
   stats-*.svg           repo, star and follower counts, top languages
 
@@ -27,8 +27,9 @@ import os
 import random
 import re
 import sys
+import urllib.error
 import urllib.request
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 from html import escape
 from pathlib import Path
 
@@ -55,10 +56,13 @@ THEMES = {
     "light": {
         "page": "#ffffff", "ink": "#0e0e0e", "quiet": "#5c5c59",
         "mark": "#8a8a87", "rule": "#d6d6d2", "red": "#e4002b",
+        # the poster panel at the top
+        "panel": "#0e0e0e", "on": "#f4f4f1", "dim": "#8f8f8a", "wire": "#3a3a37",
     },
     "dark": {
         "page": "#0d1117", "ink": "#f0f0ee", "quiet": "#a3a3a0",
         "mark": "#6e6e6b", "rule": "#30333a", "red": "#ff4057",
+        "panel": "#161b22", "on": "#f0f0ee", "dim": "#8b949e", "wire": "#353b45",
     },
 }
 
@@ -137,7 +141,16 @@ def wrap(s: str, face: Face, size: float, width: float) -> list[str]:
     return lines + [line]
 
 
+# Motion is only ever added on top: every image is complete at rest, and
+# nothing is hidden waiting for an animation, so there is no blank frame on
+# load and a renderer without animation (link previews, apps) loses nothing.
+# Moving extras carry class "moving" and disappear for reduced-motion readers.
+STILL = "@media (prefers-reduced-motion:reduce){*{animation:none!important}.moving{display:none}}"
+
+
 def svg(width: int, height: int, label: str, body: str, css: str = "") -> str:
+    if css or "animat" in body:
+        css += STILL
     used = sorted(set(re.findall(r'href="#([dt])(\d+)"', body)), key=lambda kv: (kv[0], int(kv[1])))
     defs = "".join(f'<path id="{key}{gid}" d="{FACES[key].outline(int(gid))}"/>' for key, gid in used)
     style = f"<style>{css}</style>" if css else ""
@@ -194,11 +207,57 @@ def fetch() -> dict:
                 languages[name] = languages.get(name, 0) + size
 
     keep = ("name", "html_url", "description", "language", "created_at", "pushed_at", "stargazers_count")
+    since = (datetime.now(timezone.utc) - timedelta(days=400)).strftime("%Y-%m-%dT00:00:00Z")
     return {
         "user": {"followers": user["followers"], "created_at": user["created_at"]},
         "repos": [{key: r[key] for key in keep} for r in own],
         "languages": languages,
+        "commits": {r["name"]: commit_days(r["name"], since) for r in recent(own)},
+        "calendar": calendar(),
     }
+
+
+def calendar() -> dict[str, int]:
+    """Contributions per day for the last year. GraphQL only, so it needs a token."""
+    token = os.environ.get("GITHUB_TOKEN")
+    if not token:
+        return {}
+    query = ('query($login:String!){user(login:$login){contributionsCollection{contributionCalendar'
+             '{weeks{contributionDays{date contributionCount}}}}}}')
+    request = urllib.request.Request(
+        "https://api.github.com/graphql",
+        data=json.dumps({"query": query, "variables": {"login": USER}}).encode(),
+        headers={"Authorization": f"Bearer {token}", "User-Agent": "profile-readme-build"},
+    )
+    with urllib.request.urlopen(request, timeout=30) as response:
+        weeks = json.load(response)["data"]["user"]["contributionsCollection"]["contributionCalendar"]["weeks"]
+    return {d["date"]: d["contributionCount"] for w in weeks for d in w["contributionDays"]}
+
+
+def recent(repos: list[dict]) -> list[dict]:
+    """The repositories on the activity timeline: most recently pushed first."""
+    shown = (r for r in repos if r["name"].lower() != USER.lower() and r["name"] not in HIDDEN)
+    return sorted(shown, key=lambda r: r["pushed_at"], reverse=True)[:ACTIVITY_COUNT]
+
+
+def commit_days(repo: str, since: str) -> dict[str, int]:
+    """Commits per day (UTC, by author date) since `since`, leaving out bots."""
+    days: dict[str, int] = {}
+    for page in range(1, 11):
+        try:
+            batch = api(f"/repos/{USER}/{repo}/commits?since={since}&per_page=100&page={page}")
+        except urllib.error.HTTPError as error:
+            if error.code == 409:  # empty repository
+                break
+            raise
+        for c in batch:
+            if (c.get("author") or {}).get("type") == "Bot":
+                continue
+            day = c["commit"]["author"]["date"][:10]
+            days[day] = days.get(day, 0) + 1
+        if len(batch) < 100:
+            break
+    return dict(sorted(days.items()))
 
 
 def load_data(argv: list[str]) -> dict:
@@ -214,79 +273,104 @@ def load_data(argv: list[str]) -> dict:
 
 # --------------------------------------------------------------------- header
 
-# One audit by DrRepo (github.com/ak-rahul/DrRepo), as a tracing tool would
-# draw it: scanners, the lead investigator's plan, five analysts in parallel,
-# the critic, the report. Durations are illustrative; the shape is the point.
-TRACE = [
-    ("drrepo audit", 0.00, 1.00, "ink"),
-    ("clone repository", 0.00, 0.06, "mark"),
-    ("ruff, bandit, semgrep", 0.06, 0.30, "mark"),
-    ("OSV.dev, deps.dev", 0.06, 0.22, "mark"),
-    ("lead investigator", 0.30, 0.38, "red"),
-    ("security analyst", 0.38, 0.74, "mark"),
-    ("dependencies analyst", 0.38, 0.62, "mark"),
-    ("code quality analyst", 0.38, 0.56, "mark"),
-    ("maintainability analyst", 0.38, 0.53, "mark"),
-    ("documentation analyst", 0.38, 0.50, "mark"),
-    ("critic", 0.74, 0.84, "mark"),
-    ("scored report", 0.84, 1.00, "ink"),
-]
+def year_of_days(data: dict) -> dict[date, int]:
+    """Contributions per day: the calendar if we have it, else commits to recent repos."""
+    days: dict[date, int] = {}
+    if data.get("calendar"):
+        source = [data["calendar"]]
+    else:
+        source = data.get("commits", {}).values()
+    for counts in source:
+        for d, n in counts.items():
+            key = date.fromisoformat(d)
+            days[key] = days.get(key, 0) + n
+    return days
 
 
-def header_svg(t: dict) -> str:
-    left, right = 0, 860
-    body = [f'<rect width="860" height="8" fill="{t["ink"]}"/>']
+def kinetic(x, y, s, face, size, fill, delay, stagger, clip):
+    """Text whose letters rise one by one out of a slot along the baseline."""
+    glyphs, _ = face.shape(s)
+    scale = size / face.upm
+    uses = "".join(
+        f'<use class="rise" style="animation-delay:{delay + k * stagger:.2f}s" href="#{face.key}{gid}" x="{gx:.0f}"/>'
+        for k, (gid, gx) in enumerate(g for g in glyphs if face.outline(g[0]))
+    )
+    return (f'<g clip-path="url(#{clip})"><g transform="translate({x:.1f} {y:.1f}) '
+            f'scale({scale:.5f} {-scale:.5f})" fill="{fill}">{uses}</g></g>')
 
-    body.append(text(left - 5, 122, "AK Rahul", DISPLAY, 88, t["ink"]))
-    roles = [
-        ("AI developer, agentic systems", t["ink"]),
-        ("M.Tech Data Science & AI, CUSAT", t["quiet"]),
-        ("Bangalore, India", t["quiet"]),
-    ]
-    for i, (line, colour) in enumerate(roles):
-        body.append(text(right, 80 + i * 21, line, TEXT, 15, colour, anchor="end"))
 
-    body.append(f'<rect x="{left}" y="150" width="{right - left}" height="1.5" fill="{t["ink"]}"/>')
-    body.append(text(left, 182, "One audit by DrRepo, my multi-agent repository checker, drawn as a trace.", TEXT, 14, t["quiet"]))
-    body.append(text(right, 182, "Timings are illustrative", TEXT, 14, t["quiet"], anchor="end"))
+def header_svg(t: dict, data: dict) -> str:
+    """A poster. On load the name rises letter by letter, the lines settle in,
+    and the year fills in as a wave of dots; then only the latest day pulses."""
+    width, height, pad = 860, 474, 40
+    up = lambda d, inner: f'<g class="up" style="animation-delay:{d:.2f}s">{inner}</g>'
+    body = [f'<rect width="{width}" height="{height}" fill="{t["panel"]}"/>',
+            f'<clipPath id="slot"><rect x="0" y="40" width="{width}" height="{168 + 6 - 40}"/></clipPath>']
 
-    top, row = 214, 21
-    x0 = left + 232
-    span = right - x0
-    bottom = top + row * (len(TRACE) - 1) + 6
-    for q in (0, 0.25, 0.5, 0.75, 1):
-        x = x0 + span * q
-        body.append(f'<line x1="{x:.1f}" y1="{top - 16}" x2="{x:.1f}" y2="{bottom + 8}" stroke="{t["rule"]}"/>')
+    body.append(f'<rect class="pop" x="{pad}" y="47" width="11" height="11" fill="{t["red"]}"/>')
+    body.append(up(0.15, text(pad + 21, 58, "AI developer, agentic systems", TEXT, 14, t["on"])))
+    body.append(up(0.25, text(width - pad, 58, "Bangalore, India", TEXT, 14, t["dim"], anchor="end")))
+    body.append(kinetic(pad - 6, 168, "AK Rahul", DISPLAY, 112, t["on"], 0.1, 0.055, "slot"))
+    body.append(up(0.55, text(pad, 212, "I build multi-agent systems in Python: LLM agents, retrieval, and the tools around them.", TEXT, 18, t["on"])))
+    body.append(up(0.65, text(pad, 238, "M.Tech Data Science & AI at CUSAT. Previously NLP research at NIT Calicut.", TEXT, 15, t["dim"])))
+    body.append(f'<rect class="wipe" x="{pad}" y="270" width="{width - 2 * pad}" height="1" fill="{t["wire"]}"/>')
 
-    # Tree lines tying the child spans to the root span.
-    body.append(
-        f'<path d="M{left + 5} {top + 5} V{bottom - 6}" stroke="{t["mark"]}" fill="none"/>'
-        + "".join(
-            f'<path d="M{left + 5} {top + i * row - 5} h7" stroke="{t["mark"]}" fill="none"/>'
-            for i in range(1, len(TRACE))
+    # The last year as a halftone: one dot per day, its area in proportion to
+    # how much I committed. The year ends on my latest active day, so the
+    # image only changes when I do something.
+    days = year_of_days(data)
+    active = sorted(d for d, n in days.items() if n)
+    last = active[-1] if active else date(2026, 1, 1)
+    end = last + timedelta(days=5 - last.weekday() if last.weekday() < 6 else 6)  # that week's Saturday
+    weeks = 53
+    first = end - timedelta(days=weeks * 7 - 1)
+    counts = [days.get(first + timedelta(days=k), 0) for k in range(weeks * 7)]
+    busy = sorted(n for n in counts if n)
+    full = busy[int(len(busy) * 0.9)] if busy else 1  # 90th percentile fills a cell
+    step = (width - 2 * pad) / weeks
+    grid_top, biggest = 318, step * 0.46
+    total = sum(counts)
+
+    body.append(up(0.8, text(pad, 300, "My last twelve months on GitHub, one dot per day, sized by contributions", TEXT, 13, t["dim"])))
+    body.append(up(0.9, text(width - pad, 300, f"{total:,} contributions", TEXT, 13, t["on"], anchor="end", tabular=True)))
+    dots, ring = [], None
+    for k, n in enumerate(counts):
+        day = first + timedelta(days=k)
+        col, row = divmod(k, 7)
+        cx, cy = pad + (col + 0.5) * step, grid_top + (row + 0.5) * step
+        wave = f'class="dot" style="animation-delay:{0.7 + col * 0.022 + row * 0.04:.2f}s"'
+        if n:
+            r = max(math.sqrt(min(n / full, 1)) * biggest, 1.8)
+            colour = t["red"] if day == last else t["on"]
+            dots.append(f'<circle {wave} cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{colour}"/>')
+            if day == last:
+                ring = (cx, cy, r)
+        else:
+            dots.append(f'<circle {wave} cx="{cx:.1f}" cy="{cy:.1f}" r="1" fill="{t["dim"]}" fill-opacity=".55"/>')
+        if day.day == 1:
+            label = f"{day:%b}" + (f" {day.year}" if day.month == 1 else "")
+            body.append(up(0.7 + col * 0.022, text(cx - step / 2, grid_top + 7 * step + 22, label, TEXT, 12, t["dim"])))
+    body += dots
+    if ring:  # once the year is in, the latest day pulses
+        cx, cy, r = ring
+        body.append(
+            f'<circle class="moving" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="none" stroke="{t["red"]}" stroke-width="1.5" opacity="0">'
+            f'<animate attributeName="r" values="{r:.1f};{r + 11:.1f}" dur="2.4s" begin="2.4s" repeatCount="indefinite"/>'
+            '<animate attributeName="opacity" values="1;0" dur="2.4s" begin="2.4s" repeatCount="indefinite"/></circle>'
         )
-    )
 
-    for i, (label, start, end, colour) in enumerate(TRACE):
-        y = top + i * row
-        face = DISPLAY if i == 0 else TEXT
-        body.append(text(left + (0 if i == 0 else 17), y, label, face, 14, t["ink"]))
-        bx, bw = x0 + span * start, max(span * (end - start), 6)
-        body.append(f'<rect x="{bx:.1f}" y="{y - 10}" width="{bw:.1f}" height="10" rx="3" fill="{t[colour]}"/>')
-        if colour == "red":
-            body.append(text(bx + bw + 8, y, "plans which categories get a deep look", TEXT, 13, t["ink"], halo=t["page"]))
-
-    # A playhead sweeps the trace once when the image loads. It is hidden at
-    # rest, so a still snapshot (mobile app, link preview) shows the full trace.
-    body.append(f'<rect class="playhead" x="{x0 - 1}" y="{top - 16}" width="2" height="{bottom - top + 24}" fill="{t["red"]}"/>')
+    ease = "cubic-bezier(.2,.8,.2,1)"
     css = (
-        ".playhead{opacity:0;animation:sweep 2.6s cubic-bezier(.4,0,.2,1) .5s 1}"
-        f"@keyframes sweep{{0%{{opacity:1;transform:translateX(0)}}90%{{opacity:1}}"
-        f"100%{{opacity:0;transform:translateX({span}px)}}}}"
-        "@media (prefers-reduced-motion:reduce){.playhead{animation:none}}"
+        f".rise{{animation:rise .9s {ease} backwards}}@keyframes rise{{from{{transform:translateY(-1150px)}}}}"
+        f".up{{animation:up .8s {ease} backwards}}@keyframes up{{from{{opacity:0;transform:translateY(10px)}}}}"
+        f".pop,.dot{{transform-box:fill-box;transform-origin:center;animation:pop .55s cubic-bezier(.3,1.5,.5,1) backwards}}"
+        "@keyframes pop{from{transform:scale(0)}}"
+        f".wipe{{transform-box:fill-box;transform-origin:0 0;animation:wipe 1.1s {ease} .6s backwards}}"
+        "@keyframes wipe{from{transform:scaleX(0)}}"
     )
-    label = "AK Rahul, AI developer and M.Tech student at CUSAT, with a trace of one DrRepo audit."
-    return svg(860, bottom + 18, label, "".join(body), css)
+    label = (f"AK Rahul, AI developer building multi-agent systems; M.Tech student at CUSAT. "
+             f"Below, the last twelve months of contributions: {total} in all.")
+    return svg(width, height, label, "".join(body), css)
 
 
 # --------------------------------------------------------------------- stats
@@ -340,15 +424,12 @@ def stats_svg(t: dict, data: dict) -> str:
 
 
 def activity_svg(t: dict, data: dict) -> str:
-    """Recent repositories as bars from creation to latest push, over twelve months."""
+    """One tick for each day I committed to a recent repository, over twelve months."""
     def day(stamp: str) -> date:
         return datetime.strptime(stamp[:10], "%Y-%m-%d").date()
 
-    repos = sorted(
-        (r for r in data["repos"] if r["name"].lower() != USER.lower() and r["name"] not in HIDDEN),
-        key=lambda r: r["pushed_at"],
-        reverse=True,
-    )[:ACTIVITY_COUNT]
+    repos = recent(data["repos"])
+    commits = data.get("commits", {})
 
     # The axis covers whole months, so the image only changes with the data
     # or at a month boundary, never just because a day passed.
@@ -357,45 +438,48 @@ def activity_svg(t: dict, data: dict) -> str:
     start = date(end.year - 1, end.month, 1)
     x0, x1 = 220, 790
     span = (end - start).days
-    sx = lambda d: x0 + (min(max(d, start), end) - start).days / span * (x1 - x0)
+    unit = (x1 - x0) / span
+    sx = lambda d: x0 + (d - start).days * unit
 
-    body = section(t, "Recent work", "Each bar runs from a repository's first commit to its latest push")
-    top, row = 116, 28
+    body = section(t, "Recent work", "One tick per day with commits; the taller, the more commits")
+    top, row = 118, 30
     bottom = top + row * (len(repos) - 1) + 8
 
     # Month grid and labels.
     y, m = start.year, start.month
     while date(y, m, 1) <= end:
         x = sx(date(y, m, 1))
-        body.append(f'<line x1="{x:.1f}" y1="{top - 18}" x2="{x:.1f}" y2="{bottom}" stroke="{t["rule"]}"/>')
+        body.append(f'<line x1="{x:.1f}" y1="{top - 20}" x2="{x:.1f}" y2="{bottom}" stroke="{t["rule"]}"/>')
         if date(y, m, 1) < end:
             nxt = date(y + m // 12, m % 12 + 1, 1)
             label = f"{date(y, m, 1):%b}" + (f" {y}" if m == 1 or (y, m) == (start.year, start.month) else "")
-            mid = (x + sx(nxt)) / 2
-            body.append(text(mid, bottom + 22, label, TEXT, 13, t["quiet"], anchor="middle"))
+            body.append(text((x + sx(nxt)) / 2, bottom + 22, label, TEXT, 13, t["quiet"], anchor="middle"))
         y, m = y + m // 12, m % 12 + 1
 
+    ticks, newest = [], None
     for i, repo in enumerate(repos):
         cy = top + i * row
-        created, pushed = day(repo["created_at"]), day(repo["pushed_at"])
-        colour = t["red"] if i == 0 else t["mark"]
+        colour = t["red"] if i == 0 else t["ink"]
         body.append(text(0, cy, repo["name"], TEXT, 14, t["ink"]))
-        a, b = sx(created), sx(pushed)
-        if created < start:  # started before the window: a fading tail at the left edge
-            body.append(f'<rect x="{x0}" y="{cy - 9}" width="{max(b - x0, 4):.1f}" height="8" rx="3" fill="{colour}" fill-opacity=".9"/>')
-            body.append(f'<rect x="{x0 - 14}" y="{cy - 9}" width="14" height="8" fill="url(#tail{0 if i == 0 else 1})"/>')
-        else:
-            body.append(f'<rect x="{a:.1f}" y="{cy - 9}" width="{max(b - a, 4):.1f}" height="8" rx="3" fill="{colour}"/>')
-        body.append(f'<circle cx="{b:.1f}" cy="{cy - 5}" r="4.5" fill="{colour}" stroke="{t["page"]}" stroke-width="2"/>')
-        body.append(text(860, cy, f"{pushed.day} {pushed:%b}", TEXT, 13, t["quiet"], anchor="end", tabular=True))
-
-    gradients = "".join(
-        f'<linearGradient id="tail{k}"><stop offset="0" stop-color="{c}" stop-opacity="0"/>'
-        f'<stop offset="1" stop-color="{c}" stop-opacity=".9"/></linearGradient>'
-        for k, c in ((0, t["red"]), (1, t["mark"]))
-    )
+        body.append(f'<rect x="{x0}" y="{cy}" width="{x1 - x0}" height="1" fill="{t["rule"]}"/>')
+        active = {day(d): n for d, n in commits.get(repo["name"], {}).items() if start <= day(d) < end}
+        for d, n in sorted(active.items()):
+            h = 6 if n == 1 else 10 if n <= 3 else 14 if n <= 7 else 18
+            x = sx(d) + unit / 2 - 1
+            ticks.append(f'<rect x="{x:.1f}" y="{cy - h}" width="2" height="{h}" fill="{colour}"/>')
+            if i == 0:
+                newest = (x + 1, cy - h)
+        days = len(active)
+        tally = f"{days} day" + ("" if days == 1 else "s") if days else "none"
+        body.append(text(860, cy, tally, TEXT, 13, t["quiet"], anchor="end", tabular=True))
+    body += ticks
+    if newest:  # cap the latest commit day
+        x, y = newest
+        body.append(f'<circle cx="{x:.1f}" cy="{y - 4:.1f}" r="3" fill="{t["red"]}"/>')
+    total = sum(len([d for d in commits.get(r["name"], {}) if start <= day(d) < end]) for r in repos)
     names = ", ".join(r["name"] for r in repos[:3])
-    return svg(860, bottom + 48, f"Recently pushed repositories: {names} and more", gradients + "".join(body))
+    label = f"Days with commits over the last twelve months, {names} and more: {total} repository-days in all."
+    return svg(860, bottom + 48, label, "".join(body))
 
 
 # --------------------------------------------------------------------- stack
@@ -431,7 +515,20 @@ def work_title_svg(t: dict) -> str:
 # Each drawing is set in the box (x, y, w, h) at the top of a 420px card.
 
 
-def art_banana(t, x, y, w, h):
+# The cards take turns: every CYCLE seconds each one plays a short scene in
+# its own SLOT, in reading order, then rests. One thing moves at a time, so
+# the page never turns into a slot machine. At rest every card is complete.
+CYCLE, SLOT = 18.0, 3.0
+ACT = 0.15  # share of the cycle a scene lasts: 2.7s
+
+
+def turn_css(name, turn, frames, ease="cubic-bezier(.45,0,.2,1)"):
+    """A CSS animation that plays `frames` during this card's slot of the relay."""
+    return (f".{name}{{animation:{name} {CYCLE}s {ease} {turn * SLOT:.1f}s infinite}}"
+            f"@keyframes {name}{{{frames}}}")
+
+
+def art_banana(t, x, y, w, h, turn):
     """Contours of Rosenbrock's banana function and an optimiser walking its valley."""
     xmin, xmax, ymin, ymax = -1.7, 2.0, -0.6, 3.6
     sx = lambda v: x + (v - xmin) / (xmax - xmin) * w
@@ -446,45 +543,90 @@ def art_banana(t, x, y, w, h):
         out.append(f'<path d="{d}" fill="none" stroke="{t["ink"] if i == 0 else t["mark"]}" stroke-width="1.1"/>')
     out.append("</g>")
     walk = [(-1.45, 2.3), (-1.0, 0.95), (-0.55, 0.22), (0.05, -0.02), (0.5, 0.2), (0.8, 0.6), (0.95, 0.88), (1, 1)]
-    out.append(f'<polyline points="{" ".join(f"{sx(a):.1f},{sy(b):.1f}" for a, b in walk)}" fill="none" stroke="{t["red"]}" stroke-width="1.6"/>')
+    points = " ".join(f"{sx(a):.1f},{sy(b):.1f}" for a, b in walk)
+    out.append(f'<polyline points="{points}" fill="none" stroke="{t["red"]}" stroke-width="1.6"/>')
     out += [f'<circle cx="{sx(a):.1f}" cy="{sy(b):.1f}" r="2.6" fill="{t["red"]}"/>' for a, b in walk[:-1]]
     out.append(f'<circle cx="{sx(1):.1f}" cy="{sy(1):.1f}" r="5" fill="{t["red"]}" stroke="{t["page"]}" stroke-width="2"/>')
     out.append(text(sx(1) + 12, sy(1) + 18, "f(1, 1) = 0", TEXT, 13, t["ink"], halo=t["page"]))
+    # Scene: the optimiser walks the valley again, and the minimum rings.
+    a = ACT * 0.8
+    out.append(
+        f'<circle class="moving" r="5" fill="{t["page"]}" stroke="{t["red"]}" stroke-width="2" opacity="0">'
+        f'<animateMotion path="M{points.replace(" ", " L")}" dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite" '
+        f'keyPoints="0;1;1" keyTimes="0;{a:.3f};1" calcMode="spline" keySplines=".45 0 .2 1;0 0 1 1"/>'
+        f'<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.01;{a:.3f};{a + .01:.3f};1" '
+        f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/></circle>'
+        f'<circle class="moving" cx="{sx(1):.1f}" cy="{sy(1):.1f}" r="5" fill="none" stroke="{t["red"]}" stroke-width="1.5" opacity="0">'
+        f'<animate attributeName="r" values="5;5;16;16" keyTimes="0;{a:.3f};{ACT:.3f};1" dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/>'
+        f'<animate attributeName="opacity" values="0;1;0;0" keyTimes="0;{a:.3f};{ACT:.3f};1" dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/></circle>'
+    )
     return "".join(out)
 
 
-def art_checkup(t, x, y, w, h):
-    """A repository health check: what is there, what is missing."""
-    checks = [("README.md", True), ("LICENSE", False), ("description", True),
-              ("CONTRIBUTING.md", False), ("topics", True), ("CI workflow", True)]
-    out = []
-    for i, (name, ok) in enumerate(checks):
-        cx, cy = x + (i % 2) * (w / 2), y + 28 + (i // 2) * 38
-        if ok:
-            out.append(f'<path d="M{cx + 1} {cy - 6} l4.5 4.5 l8.5 -10" fill="none" stroke="{t["ink"]}" stroke-width="2"/>')
-        else:
-            out.append(f'<path d="M{cx + 2} {cy - 11} l10 10 M{cx + 12} {cy - 11} l-10 10" stroke="{t["red"]}" stroke-width="2"/>')
-        out.append(text(cx + 24, cy, name, TEXT, 15, t["ink"]))
-        out.append(f'<rect x="{cx}" y="{cy + 13}" width="{w / 2 - 18:.1f}" height="1" fill="{t["rule"]}"/>')
-    out.append(text(x, y + h - 2, "6 checks", TEXT, 13, t["quiet"]))
-    out.append(f'<rect x="{x + w - 70}" y="{y + h - 11}" width="9" height="9" rx="2" fill="{t["red"]}"/>')
-    out.append(text(x + w, y + h - 2, "2 to fix", TEXT, 13, t["ink"], anchor="end"))
+PIPELINE = [1, 2, 1, 5, 1, 1]  # repository, scanners, lead, analysts, critic, report
+
+
+def art_agents(t, x, y, w, h, turn):
+    """DrRepo's agents. Scene: one audit runs through them, stage by stage."""
+    cols, mid = len(PIPELINE), y + h / 2 - 8
+    nodes = []
+    for c, count in enumerate(PIPELINE):
+        cx = x + 14 + c * (w - 28) / (cols - 1)
+        nodes.append([(cx, mid + (r - (count - 1) / 2) * 21) for r in range(count)])
+    edges = [(c, f"M{a[0]:.1f} {a[1]:.1f}C{(a[0] + b[0]) / 2:.1f} {a[1]:.1f} {(a[0] + b[0]) / 2:.1f} {b[1]:.1f} {b[0]:.1f} {b[1]:.1f}")
+             for c in range(cols - 1) for a in nodes[c] for b in nodes[c + 1]]
+    out = [f'<path d="{d}" fill="none" stroke="{t["rule"]}" stroke-width="1.2"/>' for _, d in edges]
+    stage = ACT / (cols - 1)
+    timing = f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"'
+    for c, column in enumerate(nodes):
+        for cx, cy in column:
+            fill, ring = {2: (t["red"], t["red"]), 5: (t["ink"], t["ink"])}.get(c, (t["page"], t["ink"]))
+            out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{fill}" stroke="{ring}" stroke-width="1.5"/>')
+            if c:  # each node fills red as work reaches it
+                hit = c * stage
+                out.append(
+                    f'<circle class="moving" cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{t["red"]}" opacity="0">'
+                    f'<animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{hit - .004:.3f};{hit:.3f};{hit + .04:.3f};1" {timing}/></circle>'
+                )
+    for c, label in ((0, "repo"), (2, "lead investigator"), (3, "5 analysts"), (5, "report")):
+        cx = nodes[c][0][0]
+        anchor = "start" if c == 0 else "end" if c in (2, 5) else "middle"
+        nudge = {"start": -6, "end": 6, "middle": 0}[anchor]
+        out.append(text(cx + nudge, y + h - 2, label, TEXT, 13, t["red"] if c == 2 else t["quiet"], anchor=anchor))
+    pulses = []
+    for c, d in edges:
+        a, b = c * stage, (c + 0.9) * stage
+        pulses.append(
+            f'<circle r="2.8" fill="{t["red"]}" opacity="0">'
+            f'<animateMotion path="{d}" {timing} calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;{a:.3f};{b:.3f};1"/>'
+            f'<animate attributeName="opacity" {timing} values="0;0;1;1;0;0" '
+            f'keyTimes="0;{a:.3f};{a + 0.002:.3f};{b - 0.002:.3f};{b:.3f};1"/></circle>'
+        )
+    out.append(f'<g class="moving">{"".join(pulses)}</g>')
     return "".join(out)
 
 
-def art_sarcasm(t, x, y, w, h):
-    """One sentence, and how the model reads it."""
+def art_sarcasm(t, x, y, w, h, turn):
+    """One sentence, and how the model reads it. Scene: it reads it again."""
     out = [text(x - 2, y + 40, "“Oh great, another Monday.”", DISPLAY, 27, t["ink"])]
+    full = w - 150
     for i, (label, p, colour) in enumerate((("sarcastic", 0.94, "red"), ("literal", 0.06, "mark"))):
         cy = y + 86 + i * 30
+        width = max(full * p, 4)
         out.append(text(x, cy, label, TEXT, 14, t["ink"]))
-        out.append(f'<rect x="{x + 92}" y="{cy - 10}" width="{max((w - 150) * p, 4):.1f}" height="10" rx="3" fill="{t[colour]}"/>')
+        # Scene: both scores fall back to even, then the model makes up its mind.
+        out.append(
+            f'<rect x="{x + 92}" y="{cy - 10}" width="{width:.1f}" height="10" rx="3" fill="{t[colour]}">'
+            f'<animate attributeName="width" values="{width:.1f};{full / 2:.1f};{width:.1f};{width:.1f}" '
+            f'keyTimes="0;{ACT * .3:.3f};{ACT:.3f};1" calcMode="spline" keySplines=".45 0 .2 1;.45 0 .2 1;0 0 1 1" '
+            f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/></rect>'
+        )
         out.append(text(x + w, cy, f"{p:.2f}", TEXT, 14, t["ink"], anchor="end"))
     return "".join(out)
 
 
-def art_kanban(t, x, y, w, h):
-    """A board in use: one card is being dragged from Doing to Done."""
+def art_kanban(t, x, y, w, h, turn):
+    """A board in use: one card is being dragged from Doing to Done. Scene: it drops."""
     columns = (("To do", 3), ("Doing", 2), ("Done", 2))
     col_w, gap = 124, (w - 124 * 3) / 2
     out = []
@@ -498,21 +640,26 @@ def art_kanban(t, x, y, w, h):
             out.append(f'<rect x="{cx}" y="{cy}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["mark"]}"/>')
             out.append(f'<rect x="{cx + 9}" y="{cy + 9}" width="{col_w * (0.62 - 0.12 * ((i + k) % 3)):.1f}" height="4" rx="2" fill="{t["mark"]}"/>')
             out.append(f'<rect x="{cx + 9}" y="{cy + 17}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/>')
-    # The dragged card, lifted between the last two columns, and its drop slot.
     slot_x = x + 2 * (col_w + gap)
     out.append(f'<rect x="{slot_x}" y="{y + 98}" width="{col_w}" height="28" rx="3" fill="none" stroke="{t["red"]}" stroke-dasharray="4 3"/>')
     drag_x = slot_x - gap / 2 - col_w / 2 - 6
+    dx, dy = slot_x - drag_x, 22
     out.append(
-        f'<g transform="rotate(-5 {drag_x + col_w / 2:.1f} {y + 90})">'
+        f'<g class="drop"><g transform="rotate(-5 {drag_x + col_w / 2:.1f} {y + 90})">'
         f'<rect x="{drag_x:.1f}" y="{y + 76}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["red"]}" stroke-width="1.6"/>'
         f'<rect x="{drag_x + 9:.1f}" y="{y + 85}" width="{col_w * 0.55:.1f}" height="4" rx="2" fill="{t["red"]}"/>'
-        f'<rect x="{drag_x + 9:.1f}" y="{y + 93}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/></g>'
+        f'<rect x="{drag_x + 9:.1f}" y="{y + 93}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/></g></g>'
     )
+    a = ACT * 100
+    out.append("<style>.drop{transform-box:fill-box;transform-origin:center}" + turn_css(
+        "drop", turn,
+        f"0%,100%{{transform:none}}{a * .35:.1f}%,{a * .7:.1f}%{{transform:translate({dx:.0f}px,{dy}px) rotate(5deg)}}{a:.1f}%{{transform:none}}",
+    ) + "</style>")
     return "".join(out)
 
 
-def art_prices(t, x, y, w, h):
-    """A commodity price series and the model's forecast past today."""
+def art_prices(t, x, y, w, h, turn):
+    """A commodity price series and the model's forecast past today. Scene: it forecasts again."""
     rng = random.Random(11)
     n, split = 64, 46
     level, values = 0.0, []
@@ -525,36 +672,56 @@ def art_prices(t, x, y, w, h):
     band = [(i, values[i] + (i - split) * 0.45) for i in range(split, n)]
     band += [(i, values[i] - (i - split) * 0.45) for i in reversed(range(split, n))]
     tx = sx(split)
+    a = ACT * 100
     return "".join([
-        f'<polygon points="{" ".join(f"{sx(i):.1f},{sy(v):.1f}" for i, v in band)}" fill="{t["red"]}" fill-opacity=".14"/>',
+        f'<g class="ahead"><polygon points="{" ".join(f"{sx(i):.1f},{sy(v):.1f}" for i, v in band)}" fill="{t["red"]}" fill-opacity=".14"/>',
+        f'<polyline points="{" ".join(f"{sx(i):.1f},{sy(values[i]):.1f}" for i in range(split, n))}" fill="none" stroke="{t["red"]}" stroke-width="1.8" stroke-dasharray="5 3"/></g>',
         f'<line x1="{tx:.1f}" y1="{y + 10}" x2="{tx:.1f}" y2="{y + h}" stroke="{t["mark"]}" stroke-dasharray="3 3"/>',
         f'<polyline points="{" ".join(f"{sx(i):.1f},{sy(values[i]):.1f}" for i in range(split + 1))}" fill="none" stroke="{t["ink"]}" stroke-width="1.8"/>',
-        f'<polyline points="{" ".join(f"{sx(i):.1f},{sy(values[i]):.1f}" for i in range(split, n))}" fill="none" stroke="{t["red"]}" stroke-width="1.8" stroke-dasharray="5 3"/>',
         text(tx - 6, y + 10, "today", TEXT, 13, t["quiet"], anchor="end"),
         text(x + w, y + 10, "forecast", TEXT, 13, t["ink"], anchor="end"),
+        "<style>.ahead{transform-box:fill-box;transform-origin:0 50%}" + turn_css(
+            "ahead", turn,
+            f"0%,100%{{transform:none;opacity:1}}{a * .2:.1f}%{{transform:scaleX(0);opacity:0}}{a * .25:.1f}%{{transform:scaleX(0);opacity:1}}{a:.1f}%{{transform:none}}",
+        ) + "</style>",
     ])
 
 
-def art_pixels(t, x, y, w, h):
-    """Image pixels; the marked ones carry a hidden bit in their least significant bit."""
+def art_pixels(t, x, y, w, h, turn):
+    """Image pixels; the marked ones carry a hidden bit. Scene: a steganalysis pass finds them."""
     rng = random.Random(5)
     cell, step = 14, 16
     cols, rows = int((w + 2) // step), int((h + 2) // step)
     ox = x + (w - (cols * step - 2)) / 2
-    out = []
+    span = cols * step - 2
+    out, bits = [], []
     for r in range(rows):
         for c in range(cols):
             px, py = ox + c * step, y + r * step
             shade = 0.12 + 0.5 * (0.5 + 0.5 * math.sin(c / 4 + r / 3)) * rng.uniform(0.6, 1)
             out.append(f'<rect x="{px:.1f}" y="{py}" width="{cell}" height="{cell}" rx="1.5" fill="{t["mark"]}" fill-opacity="{shade:.2f}"/>')
             if rng.random() < 0.07:
-                out.append(f'<circle cx="{px + cell / 2:.1f}" cy="{py + cell / 2}" r="3" fill="{t["red"]}"/>')
+                bits.append((px, py))
+    sweep = CYCLE * ACT * 0.8
+    for px, py in bits:  # each bit flares as the scan line crosses it
+        delay = turn * SLOT + (px - ox) / span * sweep
+        out.append(f'<rect x="{px - 1:.1f}" y="{py - 1}" width="{cell + 2}" height="{cell + 2}" rx="2" fill="none" stroke="{t["red"]}" stroke-width="1.5" '
+                   f'class="moving" opacity="0"><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.005;.06;1" '
+                   f'dur="{CYCLE}s" begin="{delay:.2f}s" repeatCount="indefinite"/></rect>')
+        out.append(f'<circle cx="{px + cell / 2:.1f}" cy="{py + cell / 2}" r="3" fill="{t["red"]}"/>')
+    out.append(
+        f'<rect class="moving" x="{ox - 1:.1f}" y="{y - 4}" width="2" height="{rows * step + 6}" fill="{t["red"]}" opacity="0">'
+        f'<animate attributeName="x" values="{ox - 1:.1f};{ox + span:.1f};{ox + span:.1f}" keyTimes="0;{ACT * .8:.3f};1" '
+        f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/>'
+        f'<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.005;{ACT * .8:.3f};{ACT * .8 + .005:.3f};1" '
+        f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/></rect>'
+    )
     return "".join(out)
 
 
 PROJECTS = [
     ("banana-bench", "70+ benchmark functions for testing optimization algorithms. Published on PyPI.", art_banana),
-    ("DrRepo", "Multi-agent platform that runs a health check on any GitHub repository and suggests fixes.", art_checkup),
+    ("DrRepo", "Multi-agent platform that runs a health check on any GitHub repository and suggests fixes.", art_agents),
     ("totally-not-sarcastic", "Context-aware sarcasm detection with RoBERTa, trained on Reddit and live on Hugging Face.", art_sarcasm),
     ("kanban-task-manager", "Real-time Kanban boards with authentication, built on Next.js and Supabase.", art_kanban),
     ("KrishiSight", "Forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM.", art_prices),
@@ -562,17 +729,25 @@ PROJECTS = [
 ]
 
 
-def project_svg(t: dict, name: str, about: str, art, column: int) -> str:
+def project_svg(t: dict, index: int, name: str, about: str, art, column: int, repo: dict | None) -> str:
     """A 420px card; the 12px gutter sits on the side facing the other column."""
     width, inner = 420, 408
     x = 0 if column == 0 else width - inner
-    body = [f'<g transform="translate({x} 0)">',
-            f'<rect width="{inner}" height="1.5" fill="{t["ink"]}"/>', art(t, 0, 26, inner, 134)]
-    body.append(text(-1, 200, name, DISPLAY, 24, t["ink"]))
+    body = [f'<g transform="translate({x} 0)">', f'<rect width="{inner}" height="1.5" fill="{t["ink"]}"/>',
+            text(0, 22, f"{index:02d}", DISPLAY, 13, t["red"], tabular=True)]
+    if repo:
+        facts = [repo["language"]] if repo.get("language") else []
+        stars = repo.get("stargazers_count", 0)
+        if stars:
+            facts.append(f"{stars} star" + ("" if stars == 1 else "s"))
+        if facts:
+            body.append(text(inner, 22, " · ".join(facts), TEXT, 12.5, t["quiet"], anchor="end"))
+    body.append(art(t, 0, 42, inner, 134, index - 1))
+    body.append(text(-1, 216, name, DISPLAY, 24, t["ink"]))
     for i, line in enumerate(wrap(about, TEXT, 14, inner)[:2]):
-        body.append(text(0, 226 + i * 20, line, TEXT, 14, t["quiet"]))
+        body.append(text(0, 242 + i * 20, line, TEXT, 14, t["quiet"]))
     body.append("</g>")
-    return svg(width, 254, f"{name}: {about}", "".join(body))
+    return svg(width, 270, f"{name}: {about}", "".join(body))
 
 
 # --------------------------------------------------------------------- output
@@ -587,10 +762,12 @@ def write(path: Path, content: str) -> None:
 def main() -> None:
     data = load_data(sys.argv[1:])
     for name, theme in THEMES.items():
-        write(ASSETS / f"header-{name}.svg", header_svg(theme))
+        write(ASSETS / f"header-{name}.svg", header_svg(theme, data))
         write(ASSETS / f"section-work-{name}.svg", work_title_svg(theme))
+        by_name = {r["name"].lower(): r for r in data["repos"]}
         for i, (repo, about, art) in enumerate(PROJECTS):
-            write(ASSETS / f"project-{repo.lower()}-{name}.svg", project_svg(theme, repo, about, art, i % 2))
+            card = project_svg(theme, i + 1, repo, about, art, i % 2, by_name.get(repo.lower()))
+            write(ASSETS / f"project-{repo.lower()}-{name}.svg", card)
         write(ASSETS / f"activity-{name}.svg", activity_svg(theme, data))
         write(ASSETS / f"stack-{name}.svg", stack_svg(theme))
         write(ASSETS / f"stats-{name}.svg", stats_svg(theme, data))

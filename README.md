@@ -1,13 +1,13 @@
 <a href="https://ak-rahul.vercel.app">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset="assets/header-dark.svg">
-    <img alt="AK Rahul, AI developer and M.Tech student at CUSAT. Below: a trace of one DrRepo audit, from cloning the repository through five parallel analyst agents to the scored report." src="assets/header-light.svg" width="100%">
+    <img alt="AK Rahul, AI developer building multi-agent systems, M.Tech student at CUSAT. Below: my last twelve months of GitHub contributions, one dot per day." src="assets/header-light.svg" width="100%">
   </picture>
 </a>
 
-I build multi-agent systems in Python, mostly with LangChain, LangGraph and RAG. The trace above is [DrRepo](https://github.com/ak-rahul/DrRepo): it runs real scanners over a repository, lets a lead investigator agent decide which areas need a deep look, and has five analyst agents and a critic turn the results into one scored report.
+Most of what I build is agents that work together: one plans, several dig in parallel, one checks the result. [DrRepo](https://github.com/ak-rahul/DrRepo) is the clearest example: it runs real scanners over a repository, a lead investigator agent decides what needs a deep look, and five analysts and a critic turn that into one scored report.
 
-I'm doing an M.Tech in Data Science & AI at CUSAT. I've also done NLP research at NIT Calicut, where my event-recognition model reached 95.4% micro-F1. I'm open to full-time roles, freelance work and collaborations: see [my portfolio](https://ak-rahul.vercel.app), find me on [LinkedIn](https://www.linkedin.com/in/ak-rahul) and [Hugging Face](https://huggingface.co/AK-Rahul), or [write to me](mailto:akrahul@pg.cusat.ac.in).
+At NIT Calicut I did NLP research, where my event-recognition model reached 95.4% micro-F1. I'm open to full-time roles, freelance work and collaborations: see [my portfolio](https://ak-rahul.vercel.app), find me on [LinkedIn](https://www.linkedin.com/in/ak-rahul) and [Hugging Face](https://huggingface.co/AK-Rahul), or [write to me](mailto:akrahul@pg.cusat.ac.in).
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/section-work-dark.svg"><img alt="Things I've built" src="assets/section-work-light.svg" width="100%"></picture>
 
@@ -25,10 +25,5 @@ I'm doing an M.Tech in Data Science & AI at CUSAT. I've also done NLP research a
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/stack-dark.svg"><img alt="Tools I work with. Agents and LLMs: LangChain, LangGraph, RAG, vector databases, OpenAI, Gemini, Groq. Machine learning: PyTorch, Hugging Face Transformers, scikit-learn, XGBoost, LightGBM. Web: Next.js, React, TypeScript, FastAPI, Streamlit, Gradio. Infrastructure: Docker, GitHub Actions, Supabase, MongoDB, Firebase. Languages: Python, TypeScript, Java, C, C++, SQL." src="assets/stack-light.svg" width="100%"></picture>
 
 <picture><source media="(prefers-color-scheme: dark)" srcset="assets/stats-dark.svg"><img alt="Public repository, star and follower counts, and the share of code by language." src="assets/stats-light.svg" width="100%"></picture>
-
-<picture>
-  <source media="(prefers-color-scheme: dark)" srcset="https://raw.githubusercontent.com/ak-rahul/ak-rahul/output/snake-dark.svg">
-  <img alt="My contribution graph, being eaten by a snake." src="https://raw.githubusercontent.com/ak-rahul/ak-rahul/output/snake.svg" width="100%">
-</picture>
 
 <sub>Every image here is drawn by <a href="scripts/build.py">scripts/build.py</a> from the GitHub API and redrawn daily, so none of it depends on a third-party widget staying up.</sub>
