@@ -1,9 +1,9 @@
 """Draw every image in the profile README, in a light and a dark version.
 
-  header-*.svg          poster: name, one line, and my last year on GitHub as a halftone
+  header-*.svg          name, roles, and my last year of contributions by week
   section-work-*.svg    title over the project cards
   project-<repo>-*.svg  one card per featured project, each with its own drawing
-  activity-*.svg        the days I committed to recent repositories, over twelve months
+  activity-*.svg        the weeks I committed to recent repositories, over twelve months
   stack-*.svg           the tools I work with
   stats-*.svg           repo, star and follower counts, top languages
 
@@ -55,14 +55,11 @@ IGNORED_LANGUAGES = {"Jupyter Notebook", "HTML", "CSS", "SCSS", "Batchfile", "Pr
 THEMES = {
     "light": {
         "page": "#ffffff", "ink": "#0e0e0e", "quiet": "#5c5c59",
-        "mark": "#8a8a87", "rule": "#d6d6d2", "red": "#e4002b",
-        # the poster panel at the top
-        "panel": "#0e0e0e", "on": "#f4f4f1", "dim": "#8f8f8a", "wire": "#3a3a37",
+        "mark": "#8a8a87", "rule": "#d6d6d2", "red": "#e4002b", "empty": "#ededea",
     },
     "dark": {
         "page": "#0d1117", "ink": "#f0f0ee", "quiet": "#a3a3a0",
-        "mark": "#6e6e6b", "rule": "#30333a", "red": "#ff4057",
-        "panel": "#161b22", "on": "#f0f0ee", "dim": "#8b949e", "wire": "#353b45",
+        "mark": "#6e6e6b", "rule": "#30333a", "red": "#ff4057", "empty": "#1b2028",
     },
 }
 
@@ -162,15 +159,17 @@ def svg(width: int, height: int, label: str, body: str, css: str = "") -> str:
 
 
 SECTION_TOP = 24  # air above each section's rule, so images stack with an even rhythm
+NARROW = 360  # width of the phone versions, shown below 1012px (where GitHub's README column narrows)
 
 
-def section(t: dict, title: str, note: str = "") -> list[str]:
+def section(t: dict, title: str, note: str = "", width: int = 860) -> list[str]:
     """Heavy rule, title, and an optional note on the right: the top of every section."""
     y = SECTION_TOP
-    out = [f'<rect y="{y}" width="860" height="5" fill="{t["ink"]}"/>',
-           text(-2, y + 46, title, DISPLAY, 30, t["ink"])]
-    if note:
-        out.append(text(860, y + 46, note, TEXT, 14, t["quiet"], anchor="end"))
+    size = 30 if width > NARROW else 26
+    out = [f'<rect y="{y}" width="{width}" height="5" fill="{t["ink"]}"/>',
+           text(-2, y + 46, title, DISPLAY, size, t["ink"])]
+    if note and width > NARROW:
+        out.append(text(width, y + 46, note, TEXT, 14, t["quiet"], anchor="end"))
     return out
 
 
@@ -299,78 +298,130 @@ def kinetic(x, y, s, face, size, fill, delay, stagger, clip):
             f'scale({scale:.5f} {-scale:.5f})" fill="{fill}">{uses}</g></g>')
 
 
-def header_svg(t: dict, data: dict) -> str:
-    """A poster. On load the name rises letter by letter, the lines settle in,
-    and the year fills in as a wave of dots; then only the latest day pulses."""
-    width, height, pad = 860, 474, 40
-    up = lambda d, inner: f'<g class="up" style="animation-delay:{d:.2f}s">{inner}</g>'
-    body = [f'<rect width="{width}" height="{height}" fill="{t["panel"]}"/>',
-            f'<clipPath id="slot"><rect x="0" y="40" width="{width}" height="{168 + 6 - 40}"/></clipPath>']
-
-    body.append(f'<rect class="pop" x="{pad}" y="47" width="11" height="11" fill="{t["red"]}"/>')
-    body.append(up(0.15, text(pad + 21, 58, "AI developer, agentic systems", TEXT, 14, t["on"])))
-    body.append(up(0.25, text(width - pad, 58, "Bangalore, India", TEXT, 14, t["dim"], anchor="end")))
-    body.append(kinetic(pad - 6, 168, "AK Rahul", DISPLAY, 112, t["on"], 0.1, 0.055, "slot"))
-    body.append(up(0.55, text(pad, 212, "I build multi-agent systems in Python: LLM agents, retrieval, and the tools around them.", TEXT, 18, t["on"])))
-    body.append(up(0.65, text(pad, 238, "M.Tech Data Science & AI at CUSAT. Previously NLP research at NIT Calicut.", TEXT, 15, t["dim"])))
-    body.append(f'<rect class="wipe" x="{pad}" y="270" width="{width - 2 * pad}" height="1" fill="{t["wire"]}"/>')
-
-    # The last year as a halftone: one dot per day, its area in proportion to
-    # how much I committed. The year ends on my latest active day, so the
-    # image only changes when I do something.
-    days = year_of_days(data)
+def snake_grid(t, days, x0, y0, width, weeks, begin, dt, length):
+    """One square per day, shaded by contributions, and a snake that eats
+    every active day in turn; then the days grow back and it comes round again.
+    At rest (no animation) the grid is whole and the snake is away."""
     active = sorted(d for d, n in days.items() if n)
     last = active[-1] if active else date(2026, 1, 1)
-    end = last + timedelta(days=5 - last.weekday() if last.weekday() < 6 else 6)  # that week's Saturday
-    weeks = 53
+    end = last + timedelta(days=(5 - last.weekday()) % 7)  # that week's Saturday
     first = end - timedelta(days=weeks * 7 - 1)
     counts = [days.get(first + timedelta(days=k), 0) for k in range(weeks * 7)]
     busy = sorted(n for n in counts if n)
-    full = busy[int(len(busy) * 0.9)] if busy else 1  # 90th percentile fills a cell
-    step = (width - 2 * pad) / weeks
-    grid_top, biggest = 318, step * 0.46
-    total = sum(counts)
-
-    body.append(up(0.8, text(pad, 300, "My last twelve months on GitHub, one dot per day, sized by contributions", TEXT, 13, t["dim"])))
-    body.append(up(0.9, text(width - pad, 300, f"{total:,} contributions", TEXT, 13, t["on"], anchor="end", tabular=True)))
-    dots, ring = [], None
+    cuts = [busy[int(len(busy) * q)] for q in (0.25, 0.5, 0.75)] if busy else [1, 1, 1]
+    step = width / weeks
+    cell = round(step * 0.78, 1)
+    cx = lambda c: x0 + c * step + step / 2
+    cy = lambda r: y0 + r * step + step / 2
+    square = lambda c, r, extra: (f'<rect x="{cx(c) - cell / 2:.1f}" y="{cy(r) - cell / 2:.1f}" '
+                                  f'width="{cell}" height="{cell}" rx="{cell * 0.18:.1f}" {extra}/>')
+    out, targets = [], set()
     for k, n in enumerate(counts):
-        day = first + timedelta(days=k)
-        col, row = divmod(k, 7)
-        cx, cy = pad + (col + 0.5) * step, grid_top + (row + 0.5) * step
-        wave = f'class="dot" style="animation-delay:{0.7 + col * 0.022 + row * 0.04:.2f}s"'
+        c, r = divmod(k, 7)
         if n:
-            r = max(math.sqrt(min(n / full, 1)) * biggest, 1.8)
-            colour = t["red"] if day == last else t["on"]
-            dots.append(f'<circle {wave} cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{colour}"/>')
-            if day == last:
-                ring = (cx, cy, r)
+            level = sum(n > cut for cut in cuts)  # 0..3
+            out.append(square(c, r, f'fill="{t["ink"]}" fill-opacity="{(0.3, 0.5, 0.72, 1)[level]}"'))
+            targets.add((c, r))
         else:
-            dots.append(f'<circle {wave} cx="{cx:.1f}" cy="{cy:.1f}" r="1" fill="{t["dim"]}" fill-opacity=".55"/>')
-        if day.day == 1:
-            label = f"{day:%b}" + (f" {day.year}" if day.month == 1 else "")
-            body.append(up(0.7 + col * 0.022, text(cx - step / 2, grid_top + 7 * step + 22, label, TEXT, 12, t["dim"])))
-    body += dots
-    if ring:  # once the year is in, the latest day pulses
-        cx, cy, r = ring
-        body.append(
-            f'<circle class="moving" cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="none" stroke="{t["red"]}" stroke-width="1.5" opacity="0">'
-            f'<animate attributeName="r" values="{r:.1f};{r + 11:.1f}" dur="2.4s" begin="2.4s" repeatCount="indefinite"/>'
-            '<animate attributeName="opacity" values="1;0" dur="2.4s" begin="2.4s" repeatCount="indefinite"/></circle>'
+            out.append(square(c, r, f'fill="{t["empty"]}"'))
+
+    # The route: always on to the nearest uneaten day, across then down.
+    pos, path, eaten = (-1, 3), [(-1, 3)], {}
+    while targets:
+        goal = min(targets, key=lambda q: (abs(q[0] - pos[0]) + abs(q[1] - pos[1]), q[0], q[1]))
+        while pos != goal:
+            if pos[0] != goal[0]:
+                pos = (pos[0] + (1 if goal[0] > pos[0] else -1), pos[1])
+            else:
+                pos = (pos[0], pos[1] + (1 if goal[1] > pos[1] else -1))
+            path.append(pos)
+            if pos in targets:
+                targets.discard(pos)
+                eaten[pos] = len(path) - 1
+    while pos[0] < weeks + length:  # and away to the right
+        pos = (pos[0] + 1, pos[1])
+        path.append(pos)
+
+    run = (len(path) - 1) * dt
+    cycle = round(run + 2.6, 2)
+    timing = f'dur="{cycle}s" repeatCount="indefinite"'
+    for (c, r), k in sorted(eaten.items()):
+        grow = (run + 0.3 + c / weeks * 1.2) / cycle  # the days come back in a sweep
+        # A touch larger than the day, so no edge of it shows through.
+        out.append(square(c, r, f'class="moving" fill="{t["empty"]}" stroke="{t["page"]}" stroke-width="1.2" opacity="0"').replace(
+            "/>", f'><animate attributeName="opacity" values="0;1;0" keyTimes="0;{k * dt / cycle:.4f};{grow:.4f}" '
+                  f'calcMode="discrete" begin="{begin}s" {timing}/></rect>'))
+    # Every segment follows the same route, one step behind the next. The
+    # route is shifted far right and each segment far left, so before it
+    # starts a segment sits off the image.
+    off = 2000
+    route = "M" + "L".join(f"{cx(c) + off:.1f},{cy(r):.1f}" for c, r in path)
+    out.append(f'<path id="route" d="{route}" fill="none"/>')
+    for k in reversed(range(length)):
+        out.append(
+            f'<rect class="moving" x="{-off - cell / 2:.1f}" y="{-cell / 2:.1f}" width="{cell}" height="{cell}" '
+            f'rx="{cell * 0.18:.1f}" fill="{t["red"]}" fill-opacity="{1 - k * 0.7 / length:.2f}">'
+            f'<animateMotion begin="{begin + k * dt:.2f}s" {timing} calcMode="linear" '
+            f'keyPoints="0;1;1" keyTimes="0;{run / cycle:.4f};1"><mpath href="#route"/></animateMotion></rect>'
         )
+    months = []
+    for c in range(weeks):
+        day1 = next((first + timedelta(days=c * 7 + k) for k in range(7) if (first + timedelta(days=c * 7 + k)).day == 1), None)
+        if day1:
+            months.append((x0 + c * step + (step - cell) / 2, day1))
+    return out, months, sum(counts)
+
+
+def header_svg(t: dict, data: dict, narrow: bool = False) -> str:
+    """Name, roles, and my year as a grid of days with a snake running through it.
+    On load the name rises letter by letter; then the snake starts its rounds."""
+    up = lambda d, inner: f'<g class="up" style="animation-delay:{d:.2f}s">{inner}</g>'
+    roles = (("AI developer, agentic systems", t["ink"]),
+             ("M.Tech Data Science & AI, CUSAT", t["quiet"]),
+             ("Bangalore, India", t["quiet"]))
+    days = year_of_days(data)
+    if narrow:
+        width, weeks, grid_top = NARROW, 26, 232
+        body = [f'<rect width="{width}" height="6" fill="{t["ink"]}"/>',
+                f'<clipPath id="slot"><rect x="0" y="16" width="{width}" height="80"/></clipPath>',
+                kinetic(-3, 92, "AK Rahul", DISPLAY, 68, t["ink"], 0.1, 0.05, "slot")]
+        for i, (line, colour) in enumerate(roles):
+            body.append(up(0.35 + i * 0.08, text(0, 126 + i * 21, line, TEXT, 15, colour)))
+        rule, caption = 184, "My last six months, one square per day"
+    else:
+        width, weeks, grid_top = 860, 53, 206
+        body = [f'<rect width="{width}" height="8" fill="{t["ink"]}"/>',
+                f'<clipPath id="slot"><rect x="0" y="20" width="{width}" height="106"/></clipPath>',
+                kinetic(-5, 122, "AK Rahul", DISPLAY, 96, t["ink"], 0.1, 0.05, "slot")]
+        for i, (line, colour) in enumerate(roles):
+            body.append(up(0.35 + i * 0.08, text(width, 80 + i * 21, line, TEXT, 15, colour, anchor="end")))
+        rule, caption = 152, "My last twelve months on GitHub, one square per day"
+    body.append(f'<rect class="wipe" y="{rule}" width="{width}" height="1.5" fill="{t["ink"]}"/>')
+
+    grid, months, total = snake_grid(t, days, 0, grid_top, width, weeks, begin=1.4,
+                                     dt=0.07 if narrow else 0.055, length=5 if narrow else 7)
+    body.append(up(0.6, text(0, rule + 34, caption, TEXT, 14, t["quiet"])))
+    body.append(up(0.7, text(width, rule + 34, f"{total:,} contributions", TEXT, 14, t["ink"], anchor="end", tabular=True)))
+    body += grid
+    base = grid_top + 7 * width / weeks + 22
+    shown = -99.0
+    for x, day1 in months:
+        label = f"{day1:%b}" + (f" {day1.year}" if day1.month == 1 and not narrow else "")
+        if x - shown > 44 and x + TEXT.width(label, 13) <= width:
+            body.append(up(0.7, text(x, base, label, TEXT, 13, t["quiet"])))
+            shown = x
 
     ease = "cubic-bezier(.2,.8,.2,1)"
     css = (
         f".rise{{animation:rise .9s {ease} backwards}}@keyframes rise{{from{{transform:translateY(-1150px)}}}}"
-        f".up{{animation:up .8s {ease} backwards}}@keyframes up{{from{{opacity:0;transform:translateY(10px)}}}}"
-        f".pop,.dot{{transform-box:fill-box;transform-origin:center;animation:pop .55s cubic-bezier(.3,1.5,.5,1) backwards}}"
-        "@keyframes pop{from{transform:scale(0)}}"
-        f".wipe{{transform-box:fill-box;transform-origin:0 0;animation:wipe 1.1s {ease} .6s backwards}}"
+        f".up{{animation:up .8s {ease} backwards}}@keyframes up{{from{{opacity:0;transform:translateY(8px)}}}}"
+        f".wipe{{transform-box:fill-box;transform-origin:0 0;animation:wipe 1s {ease} .3s backwards}}"
         "@keyframes wipe{from{transform:scaleX(0)}}"
     )
-    label = (f"AK Rahul, AI developer building multi-agent systems; M.Tech student at CUSAT. "
-             f"Below, the last twelve months of contributions: {total} in all.")
-    return svg(width, height, label, "".join(body), css)
+    span = "six" if narrow else "twelve"
+    label = (f"AK Rahul, AI developer building multi-agent systems; M.Tech student at CUSAT; Bangalore. "
+             f"Below, my contributions over the last {span} months, one square per day: {total} in all.")
+    return svg(width, round(base + 14), label, "".join(body), css)
 
 
 # --------------------------------------------------------------------- stats
@@ -380,7 +431,7 @@ def percent(share: float) -> str:
     return "<1%" if share < 0.005 else f"{share * 100:.0f}%"
 
 
-def stats_svg(t: dict, data: dict) -> str:
+def stats_svg(t: dict, data: dict, narrow: bool = False) -> str:
     repos, user = data["repos"], data["user"]
     joined = datetime.strptime(user["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     figures = [
@@ -389,11 +440,14 @@ def stats_svg(t: dict, data: dict) -> str:
         (str(user["followers"]), "followers"),
         (f"{(datetime.now(timezone.utc) - joined).days // 365}+", "years on GitHub"),
     ]
-
-    body = section(t, "On GitHub")
+    width = NARROW if narrow else 860
+    body = section(t, "On GitHub", width=width)
     for i, (value, label) in enumerate(figures):
-        x, y = (i % 2) * 190, 160 + (i // 2) * 108
-        body.append(text(x - 2, y, value, DISPLAY, 64, t["ink"], tabular=True))
+        if narrow:
+            x, y, size = (i % 2) * 180, 146 + (i // 2) * 92, 52
+        else:
+            x, y, size = (i % 2) * 190, 160 + (i // 2) * 108, 64
+        body.append(text(x - 2, y, value, DISPLAY, size, t["ink"], tabular=True))
         body.append(text(x, y + 26, label, TEXT, 14, t["quiet"]))
 
     total = sum(data["languages"].values()) or 1
@@ -402,29 +456,30 @@ def stats_svg(t: dict, data: dict) -> str:
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
 
-    x0, right = 452, 860
+    x0, top = (0, 316) if narrow else (452, 116)
     heading = f"Mostly {rows[0][0]}, then {rows[1][0]}" if len(rows) > 1 else f"Mostly {rows[0][0]}"
-    body.append(text(x0, 116, heading, DISPLAY, 20, t["ink"]))
-    body.append(text(x0, 140, "Share of code across my repositories, by bytes", TEXT, 13, t["quiet"]))
-    bar_x = x0 + 112
-    bar_w = right - 52 - bar_x
+    body.append(text(x0, top, heading, DISPLAY, 18 if narrow else 20, t["ink"]))
+    body.append(text(x0, top + 24, "Share of code across my repositories, by bytes", TEXT, 13, t["quiet"]))
+    bar_x = x0 + (100 if narrow else 112)
+    bar_w = width - 52 - bar_x
     largest = rows[0][1]
     for i, (name, size) in enumerate(rows):
-        y = 176 + i * 30
+        y = top + 60 + i * 30
         body.append(text(x0, y, name, TEXT, 14, t["ink"]))
-        width = max(bar_w * size / largest, 4)
-        body.append(f'<rect x="{bar_x}" y="{y - 10}" width="{width:.1f}" height="10" rx="3" fill="{t["red"] if i == 0 else t["mark"]}"/>')
-        body.append(text(right, y, percent(size / total), TEXT, 14, t["ink"], anchor="end", tabular=True))
+        w = max(bar_w * size / largest, 4)
+        body.append(f'<rect x="{bar_x}" y="{y - 10}" width="{w:.1f}" height="10" rx="3" fill="{t["red"] if i == 0 else t["mark"]}"/>')
+        body.append(text(width, y, percent(size / total), TEXT, 14, t["ink"], anchor="end", tabular=True))
 
-    height = max(176 + (len(rows) - 1) * 30, 294) + 24
-    return svg(860, height, f"{len(repos)} public repositories; {heading}", "".join(body))
+    last = top + 60 + (len(rows) - 1) * 30
+    height = (last if narrow else max(last, 294)) + 24
+    return svg(width, height, f"{len(repos)} public repositories; {heading}", "".join(body))
 
 
 # --------------------------------------------------------------------- activity
 
 
-def activity_svg(t: dict, data: dict) -> str:
-    """One tick for each day I committed to a recent repository, over twelve months."""
+def activity_svg(t: dict, data: dict, narrow: bool = False) -> str:
+    """For each recent repository, the weeks I committed to it, and the latest commit."""
     def day(stamp: str) -> date:
         return datetime.strptime(stamp[:10], "%Y-%m-%d").date()
 
@@ -436,50 +491,52 @@ def activity_svg(t: dict, data: dict) -> str:
     latest = day(repos[0]["pushed_at"]) if repos else date.today()
     end = date(latest.year + latest.month // 12, latest.month % 12 + 1, 1)
     start = date(end.year - 1, end.month, 1)
-    x0, x1 = 220, 790
-    span = (end - start).days
-    unit = (x1 - x0) / span
+    x0, x1 = (0, NARROW) if narrow else (220, 790)
+    unit = (x1 - x0) / (end - start).days
     sx = lambda d: x0 + (d - start).days * unit
 
-    body = section(t, "Recent work", "One tick per day with commits; the taller, the more commits")
-    top, row = 118, 30
+    width = NARROW if narrow else 860
+    body = section(t, "Recent work", "Weeks with commits, and the latest one", width)
+    # Narrow: each repository's name sits on its own line, above its track.
+    top, row, lift = (130, 52, 18) if narrow else (118, 30, 0)
     bottom = top + row * (len(repos) - 1) + 8
 
-    # Month grid and labels.
     y, m = start.year, start.month
     while date(y, m, 1) <= end:
         x = sx(date(y, m, 1))
-        body.append(f'<line x1="{x:.1f}" y1="{top - 20}" x2="{x:.1f}" y2="{bottom}" stroke="{t["rule"]}"/>')
-        if date(y, m, 1) < end:
+        body.append(f'<line x1="{x:.1f}" y1="{top - 20 - lift}" x2="{x:.1f}" y2="{bottom}" stroke="{t["rule"]}"/>')
+        if date(y, m, 1) < end and (not narrow or m % 2 == 1):
             nxt = date(y + m // 12, m % 12 + 1, 1)
-            label = f"{date(y, m, 1):%b}" + (f" {y}" if m == 1 or (y, m) == (start.year, start.month) else "")
+            label = f"{date(y, m, 1):%b}" + (f" {y}" if m == 1 and not narrow else "")
             body.append(text((x + sx(nxt)) / 2, bottom + 22, label, TEXT, 13, t["quiet"], anchor="middle"))
         y, m = y + m // 12, m % 12 + 1
 
-    ticks, newest = [], None
+    total = 0
     for i, repo in enumerate(repos):
         cy = top + i * row
-        colour = t["red"] if i == 0 else t["ink"]
-        body.append(text(0, cy, repo["name"], TEXT, 14, t["ink"]))
-        body.append(f'<rect x="{x0}" y="{cy}" width="{x1 - x0}" height="1" fill="{t["rule"]}"/>')
-        active = {day(d): n for d, n in commits.get(repo["name"], {}).items() if start <= day(d) < end}
-        for d, n in sorted(active.items()):
-            h = 6 if n == 1 else 10 if n <= 3 else 14 if n <= 7 else 18
-            x = sx(d) + unit / 2 - 1
-            ticks.append(f'<rect x="{x:.1f}" y="{cy - h}" width="2" height="{h}" fill="{colour}"/>')
-            if i == 0:
-                newest = (x + 1, cy - h)
-        days = len(active)
-        tally = f"{days} day" + ("" if days == 1 else "s") if days else "none"
-        body.append(text(860, cy, tally, TEXT, 13, t["quiet"], anchor="end", tabular=True))
-    body += ticks
-    if newest:  # cap the latest commit day
-        x, y = newest
-        body.append(f'<circle cx="{x:.1f}" cy="{y - 4:.1f}" r="3" fill="{t["red"]}"/>')
-    total = sum(len([d for d in commits.get(r["name"], {}) if start <= day(d) < end]) for r in repos)
+        name_y = cy - lift - 4 if narrow else cy
+        body.append(text(0, name_y, repo["name"], TEXT, 14, t["ink"], halo=t["page"] if narrow else None))
+        active = sorted(day(d) for d in commits.get(repo["name"], {}) if start <= day(d) < end)
+        total += len(active)
+        # Weeks with commits; neighbouring weeks join into one run.
+        weeks = sorted({(d - start).days // 7 for d in active})
+        runs = []
+        for w in weeks:
+            if runs and w == runs[-1][1] + 1:
+                runs[-1][1] = w
+            else:
+                runs.append([w, w])
+        for a, b in runs:
+            xa = sx(start + timedelta(days=a * 7)) + 1
+            xb = min(sx(start + timedelta(days=b * 7 + 7)) - 1, x1)
+            body.append(f'<rect x="{xa:.1f}" y="{cy - 10}" width="{xb - xa:.1f}" height="10" rx="3" fill="{t["mark"]}"/>')
+        if active:
+            colour = t["red"] if i == 0 else t["ink"]
+            body.append(f'<circle cx="{sx(active[-1]) + unit / 2:.1f}" cy="{cy - 5}" r="4.5" fill="{colour}" stroke="{t["page"]}" stroke-width="2"/>')
+            body.append(text(width, name_y, f"{active[-1].day} {active[-1]:%b}", TEXT, 13, t["quiet"], anchor="end", tabular=True, halo=t["page"] if narrow else None))
     names = ", ".join(r["name"] for r in repos[:3])
-    label = f"Days with commits over the last twelve months, {names} and more: {total} repository-days in all."
-    return svg(860, bottom + 48, label, "".join(body))
+    label = f"Weeks with commits over the last twelve months for {names} and more; {total} days with commits in all."
+    return svg(width, bottom + 48, label, "".join(body))
 
 
 # --------------------------------------------------------------------- stack
@@ -493,22 +550,37 @@ STACK = [
 ]
 
 
-def stack_svg(t: dict) -> str:
-    body = section(t, "What I work with")
-    top, row = 112, 38
-    for i, (group, tools) in enumerate(STACK):
-        y = top + i * row
-        body.append(text(0, y, group, DISPLAY, 15, t["ink"]))
-        body.append(text(220, y, tools, TEXT, 15, t["ink"]))
-        if i < len(STACK) - 1:
-            body.append(f'<rect y="{y + 14}" width="860" height="1" fill="{t["rule"]}"/>')
-    height = top + row * (len(STACK) - 1) + 30
-    return svg(860, height, "Tools: " + "; ".join(f"{g}: {s}" for g, s in STACK), "".join(body))
+def stack_svg(t: dict, narrow: bool = False) -> str:
+    width = NARROW if narrow else 860
+    body = section(t, "What I work with", width=width)
+    if narrow:  # the group, then its tools wrapped beneath
+        y = 104
+        for i, (group, tools) in enumerate(STACK):
+            body.append(text(0, y, group, DISPLAY, 15, t["ink"]))
+            lines = wrap(tools, TEXT, 15, width)
+            for j, line in enumerate(lines):
+                body.append(text(0, y + 24 + j * 21, line, TEXT, 15, t["ink"]))
+            y += 24 + (len(lines) - 1) * 21
+            if i < len(STACK) - 1:
+                body.append(f'<rect y="{y + 14}" width="{width}" height="1" fill="{t["rule"]}"/>')
+                y += 44
+        height = y + 30
+    else:
+        top, row = 112, 38
+        for i, (group, tools) in enumerate(STACK):
+            y = top + i * row
+            body.append(text(0, y, group, DISPLAY, 15, t["ink"]))
+            body.append(text(220, y, tools, TEXT, 15, t["ink"]))
+            if i < len(STACK) - 1:
+                body.append(f'<rect y="{y + 14}" width="860" height="1" fill="{t["rule"]}"/>')
+        height = top + row * (len(STACK) - 1) + 30
+    return svg(width, height, "Tools: " + "; ".join(f"{g}: {s}" for g, s in STACK), "".join(body))
 
 
-def work_title_svg(t: dict) -> str:
-    body = section(t, "Things I've built", "Each card links to the project")
-    return svg(860, SECTION_TOP + 66, "Things I've built", "".join(body))
+def work_title_svg(t: dict, narrow: bool = False) -> str:
+    width = NARROW if narrow else 860
+    body = section(t, "Things I've built", "Each card links to the project", width)
+    return svg(width, SECTION_TOP + 66, "Things I've built", "".join(body))
 
 
 # --------------------------------------------------------------------- projects
@@ -571,7 +643,7 @@ def art_agents(t, x, y, w, h, turn):
     cols, mid = len(PIPELINE), y + h / 2 - 8
     nodes = []
     for c, count in enumerate(PIPELINE):
-        cx = x + 14 + c * (w - 28) / (cols - 1)
+        cx = x + 24 + c * (w - 48) / (cols - 1)
         nodes.append([(cx, mid + (r - (count - 1) / 2) * 21) for r in range(count)])
     edges = [(c, f"M{a[0]:.1f} {a[1]:.1f}C{(a[0] + b[0]) / 2:.1f} {a[1]:.1f} {(a[0] + b[0]) / 2:.1f} {b[1]:.1f} {b[0]:.1f} {b[1]:.1f}")
              for c in range(cols - 1) for a in nodes[c] for b in nodes[c + 1]]
@@ -588,11 +660,8 @@ def art_agents(t, x, y, w, h, turn):
                     f'<circle class="moving" cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{t["red"]}" opacity="0">'
                     f'<animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{hit - .004:.3f};{hit:.3f};{hit + .04:.3f};1" {timing}/></circle>'
                 )
-    for c, label in ((0, "repo"), (2, "lead investigator"), (3, "5 analysts"), (5, "report")):
-        cx = nodes[c][0][0]
-        anchor = "start" if c == 0 else "end" if c in (2, 5) else "middle"
-        nudge = {"start": -6, "end": 6, "middle": 0}[anchor]
-        out.append(text(cx + nudge, y + h - 2, label, TEXT, 13, t["red"] if c == 2 else t["quiet"], anchor=anchor))
+    for c, label in enumerate(("repo", "scanners", "lead", "analysts", "critic", "report")):
+        out.append(text(nodes[c][0][0], y + h - 2, label, TEXT, 12.5, t["ink"] if c == 2 else t["quiet"], anchor="middle"))
     pulses = []
     for c, d in edges:
         a, b = c * stage, (c + 0.9) * stage
@@ -608,7 +677,8 @@ def art_agents(t, x, y, w, h, turn):
 
 def art_sarcasm(t, x, y, w, h, turn):
     """One sentence, and how the model reads it. Scene: it reads it again."""
-    out = [text(x - 2, y + 40, "“Oh great, another Monday.”", DISPLAY, 27, t["ink"])]
+    quote = "“Oh great, another Monday.”"
+    out = [text(x - 2, y + 40, quote, DISPLAY, min(27.0, 27 * w / DISPLAY.width(quote, 27)), t["ink"])]
     full = w - 150
     for i, (label, p, colour) in enumerate((("sarcastic", 0.94, "red"), ("literal", 0.06, "mark"))):
         cy = y + 86 + i * 30
@@ -626,34 +696,39 @@ def art_sarcasm(t, x, y, w, h, turn):
 
 
 def art_kanban(t, x, y, w, h, turn):
-    """A board in use: one card is being dragged from Doing to Done. Scene: it drops."""
-    columns = (("To do", 3), ("Doing", 2), ("Done", 2))
-    col_w, gap = 124, (w - 124 * 3) / 2
+    """A board in use. Scene: a card moves from Doing to Done."""
+    columns = (("To do", 3), ("Doing", 1), ("Done", 3))
+    col_w = min(124, (w - 16) / 3)
+    gap = (w - col_w * 3) / 2
     out = []
     for i, (title, count) in enumerate(columns):
         cx = x + i * (col_w + gap)
         out.append(text(cx, y + 12, title, DISPLAY, 14, t["ink"]))
-        out.append(text(cx + col_w, y + 12, str(count + (1 if i == 2 else 0)), TEXT, 13, t["quiet"], anchor="end"))
+        out.append(text(cx + col_w, y + 12, str(count), TEXT, 13, t["quiet"], anchor="end"))
         out.append(f'<rect x="{cx}" y="{y + 20}" width="{col_w}" height="1.5" fill="{t["ink"]}"/>')
-        for k in range(count):
+        for k in range(count - (1 if i == 2 else 0)):
             cy = y + 30 + k * 34
             out.append(f'<rect x="{cx}" y="{cy}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["mark"]}"/>')
             out.append(f'<rect x="{cx + 9}" y="{cy + 9}" width="{col_w * (0.62 - 0.12 * ((i + k) % 3)):.1f}" height="4" rx="2" fill="{t["mark"]}"/>')
             out.append(f'<rect x="{cx + 9}" y="{cy + 17}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/>')
-    slot_x = x + 2 * (col_w + gap)
-    out.append(f'<rect x="{slot_x}" y="{y + 98}" width="{col_w}" height="28" rx="3" fill="none" stroke="{t["red"]}" stroke-dasharray="4 3"/>')
-    drag_x = slot_x - gap / 2 - col_w / 2 - 6
-    dx, dy = slot_x - drag_x, 22
+    # The card that just moved rests in Done; the scene replays the move from
+    # its old place in Doing.
+    cx, cy = x + 2 * (col_w + gap), y + 30 + 2 * 34
+    dx, dy = col_w + gap, 34
     out.append(
-        f'<g class="drop"><g transform="rotate(-5 {drag_x + col_w / 2:.1f} {y + 90})">'
-        f'<rect x="{drag_x:.1f}" y="{y + 76}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["red"]}" stroke-width="1.6"/>'
-        f'<rect x="{drag_x + 9:.1f}" y="{y + 85}" width="{col_w * 0.55:.1f}" height="4" rx="2" fill="{t["red"]}"/>'
-        f'<rect x="{drag_x + 9:.1f}" y="{y + 93}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/></g></g>'
+        f'<g class="move"><rect x="{cx}" y="{cy}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["red"]}" stroke-width="1.5"/>'
+        f'<rect x="{cx + 9}" y="{cy + 9}" width="{col_w * 0.55:.1f}" height="4" rx="2" fill="{t["red"]}"/>'
+        f'<rect x="{cx + 9}" y="{cy + 17}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/></g>'
     )
     a = ACT * 100
-    out.append("<style>.drop{transform-box:fill-box;transform-origin:center}" + turn_css(
-        "drop", turn,
-        f"0%,100%{{transform:none}}{a * .35:.1f}%,{a * .7:.1f}%{{transform:translate({dx:.0f}px,{dy}px) rotate(5deg)}}{a:.1f}%{{transform:none}}",
+    out.append("<style>.move{transform-box:fill-box;transform-origin:center}" + turn_css(
+        "move", turn,
+        f"0%,{a:.1f}%,100%{{transform:none;opacity:1}}"
+        f"{a * .12:.1f}%{{transform:none;opacity:0}}"
+        f"{a * .16:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px);opacity:0}}"
+        f"{a * .3:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px);opacity:1}}"
+        f"{a * .45:.1f}%{{transform:translate(-{dx - 6:.0f}px,-{dy + 6}px) rotate(-3deg)}}"
+        f"{a * .85:.1f}%{{transform:translate(0,-4px) rotate(1deg)}}",
     ) + "</style>")
     return "".join(out)
 
@@ -729,12 +804,15 @@ PROJECTS = [
 ]
 
 
-def project_svg(t: dict, index: int, name: str, about: str, art, column: int, repo: dict | None) -> str:
-    """A 420px card; the 12px gutter sits on the side facing the other column."""
-    width, inner = 420, 408
-    x = 0 if column == 0 else width - inner
+def project_svg(t: dict, index: int, name: str, about: str, art, column: int, repo: dict | None,
+                narrow: bool = False) -> str:
+    """A card. Wide: 416px, two to a row, the 8px gutter on the side facing the
+    other column. Narrow: one to a row, with room for the whole description."""
+    inner = NARROW if narrow else 408
+    width = NARROW if narrow else 416
+    x = 0 if narrow or column == 0 else width - inner
     body = [f'<g transform="translate({x} 0)">', f'<rect width="{inner}" height="1.5" fill="{t["ink"]}"/>',
-            text(0, 22, f"{index:02d}", DISPLAY, 13, t["red"], tabular=True)]
+            text(0, 22, f"{index:02d}", DISPLAY, 13, t["ink"], tabular=True)]
     if repo:
         facts = [repo["language"]] if repo.get("language") else []
         stars = repo.get("stargazers_count", 0)
@@ -744,10 +822,13 @@ def project_svg(t: dict, index: int, name: str, about: str, art, column: int, re
             body.append(text(inner, 22, " · ".join(facts), TEXT, 12.5, t["quiet"], anchor="end"))
     body.append(art(t, 0, 42, inner, 134, index - 1))
     body.append(text(-1, 216, name, DISPLAY, 24, t["ink"]))
-    for i, line in enumerate(wrap(about, TEXT, 14, inner)[:2]):
-        body.append(text(0, 242 + i * 20, line, TEXT, 14, t["quiet"]))
+    size, lead = (15, 21) if narrow else (14, 20)
+    lines = wrap(about, TEXT, size, inner)[: 3 if narrow else 2]
+    for i, line in enumerate(lines):
+        body.append(text(0, 242 + i * lead, line, TEXT, size, t["quiet"]))
     body.append("</g>")
-    return svg(width, 270, f"{name}: {about}", "".join(body))
+    height = 242 + (len(lines) - 1) * lead + 22 if narrow else 270
+    return svg(width, height, f"{name}: {about}", "".join(body))
 
 
 # --------------------------------------------------------------------- output
@@ -761,16 +842,17 @@ def write(path: Path, content: str) -> None:
 
 def main() -> None:
     data = load_data(sys.argv[1:])
+    by_name = {r["name"].lower(): r for r in data["repos"]}
     for name, theme in THEMES.items():
-        write(ASSETS / f"header-{name}.svg", header_svg(theme, data))
-        write(ASSETS / f"section-work-{name}.svg", work_title_svg(theme))
-        by_name = {r["name"].lower(): r for r in data["repos"]}
-        for i, (repo, about, art) in enumerate(PROJECTS):
-            card = project_svg(theme, i + 1, repo, about, art, i % 2, by_name.get(repo.lower()))
-            write(ASSETS / f"project-{repo.lower()}-{name}.svg", card)
-        write(ASSETS / f"activity-{name}.svg", activity_svg(theme, data))
-        write(ASSETS / f"stack-{name}.svg", stack_svg(theme))
-        write(ASSETS / f"stats-{name}.svg", stats_svg(theme, data))
+        for narrow, size in ((False, ""), (True, "-narrow")):
+            write(ASSETS / f"header{size}-{name}.svg", header_svg(theme, data, narrow))
+            write(ASSETS / f"section-work{size}-{name}.svg", work_title_svg(theme, narrow))
+            for i, (repo, about, art) in enumerate(PROJECTS):
+                card = project_svg(theme, i + 1, repo, about, art, i % 2, by_name.get(repo.lower()), narrow)
+                write(ASSETS / f"project-{repo.lower()}{size}-{name}.svg", card)
+            write(ASSETS / f"activity{size}-{name}.svg", activity_svg(theme, data, narrow))
+            write(ASSETS / f"stack{size}-{name}.svg", stack_svg(theme, narrow))
+            write(ASSETS / f"stats{size}-{name}.svg", stats_svg(theme, data, narrow))
 
 
 if __name__ == "__main__":
