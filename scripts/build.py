@@ -298,9 +298,45 @@ def kinetic(x, y, s, face, size, fill, delay, stagger, clip):
             f'scale({scale:.5f} {-scale:.5f})" fill="{fill}">{uses}</g></g>')
 
 
-def snake_grid(t, days, x0, y0, width, weeks, begin, dt, length):
-    """One square per day, shaded by contributions, and a snake that eats
-    every active day in turn; then the days grow back and it comes round again.
+HEADINGS = ((1, 0), (0, 1), (0, -1), (-1, 0))  # right first, so ties sweep forward
+
+
+def snake_route(targets: set, weeks: int, length: int):
+    """Grid points from the left edge, past every target, off the right edge.
+    Left to right: on to the nearest day left, looking no more than two weeks
+    past the oldest one, so none is left behind. It never turns straight
+    back on itself (that would fold the body), so every turn can be rounded."""
+    targets = set(targets)
+    pos, heading, points, eaten = (-1, 3), (1, 0), [(-1, 3)], {}
+
+    def go(goal):
+        nonlocal pos, heading
+        while pos != goal:
+            gx, gy = goal[0] - pos[0], goal[1] - pos[1]
+            back = (-heading[0], -heading[1])
+            ways = [h for h in HEADINGS if (h[0] * gx > 0 or h[1] * gy > 0) and h != back]
+            if ways:
+                heading = heading if heading in ways else ways[0]
+            else:  # the goal is straight behind: step aside first
+                sides = ((0, 1), (0, -1)) if heading[1] == 0 else ((1, 0), (-1, 0))
+                heading = next(h for h in sides if 0 <= pos[1] + h[1] <= 6)
+            pos = (pos[0] + heading[0], pos[1] + heading[1])
+            points.append(pos)
+            if pos in targets:
+                targets.discard(pos)
+                eaten[pos] = len(points) - 1
+
+    while targets:
+        frontier = min(c for c, _ in targets) + 2
+        go(min((q for q in targets if q[0] <= frontier),
+               key=lambda q: (abs(q[0] - pos[0]) + abs(q[1] - pos[1]), q[0], q[1])))
+    go((weeks + length + 1, pos[1]))
+    return points, eaten
+
+
+def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
+    """One square per day, shaded by contributions, and a snake that eats every
+    active day in turn; then the days grow back and it comes round again.
     At rest (no animation) the grid is whole and the snake is away."""
     active = sorted(d for d, n in days.items() if n)
     last = active[-1] if active else date(2026, 1, 1)
@@ -314,62 +350,88 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, dt, length):
     cx = lambda c: x0 + c * step + step / 2
     cy = lambda r: y0 + r * step + step / 2
     square = lambda c, r, extra: (f'<rect x="{cx(c) - cell / 2:.1f}" y="{cy(r) - cell / 2:.1f}" '
-                                  f'width="{cell}" height="{cell}" rx="{cell * 0.18:.1f}" {extra}/>')
-    out, targets = [], set()
+                                  f'width="{cell}" height="{cell}" rx="{cell * 0.2:.1f}" {extra}/>')
+    out, days_on = [], {}
     for k, n in enumerate(counts):
         c, r = divmod(k, 7)
+        out.append(square(c, r, f'fill="{t["empty"]}"'))  # under every day, so an eaten one leaves an empty square
         if n:
-            level = sum(n > cut for cut in cuts)  # 0..3
-            out.append(square(c, r, f'fill="{t["ink"]}" fill-opacity="{(0.3, 0.5, 0.72, 1)[level]}"'))
-            targets.add((c, r))
+            days_on[(c, r)] = (0.3, 0.5, 0.72, 1)[sum(n > cut for cut in cuts)]
+
+    points, eaten = snake_route(set(days_on), weeks, length)
+
+    # The route as a path with every corner rounded (radius half a step), and
+    # how far along it each grid point sits.
+    radius, corner = step / 2, step * (1 - math.pi / 4) / 2  # half what a rounded corner saves over a square one
+    d, along, run_to = [f"M{cx(points[0][0]):.2f},{cy(points[0][1]):.2f}"], [0.0], 0.0
+    for k in range(1, len(points)):
+        (c0, r0), (c1, r1) = points[k - 1], points[k]
+        h1 = (c1 - c0, r1 - r0)
+        turn = k + 1 < len(points) and (points[k + 1][0] - c1, points[k + 1][1] - r1) != h1
+        run_to += step
+        if turn:
+            h2 = (points[k + 1][0] - c1, points[k + 1][1] - r1)
+            sweep = 1 if h1[0] * h2[1] - h1[1] * h2[0] > 0 else 0
+            d.append(f"L{cx(c1) - h1[0] * radius:.2f},{cy(r1) - h1[1] * radius:.2f}"
+                     f"A{radius:.2f},{radius:.2f} 0 0 {sweep} {cx(c1) + h2[0] * radius:.2f},{cy(r1) + h2[1] * radius:.2f}")
+            run_to -= corner
+            along.append(run_to)
+            run_to -= corner
         else:
-            out.append(square(c, r, f'fill="{t["empty"]}"'))
+            along.append(run_to)
+            if k + 1 == len(points):
+                d.append(f"L{cx(c1):.2f},{cy(r1):.2f}")
+    travel = run_to
+    run = travel / speed
+    regrow = lambda c: run + 0.3 + c / weeks * 1.4  # the days come back in a sweep, left to right
+    cycle = round(regrow(weeks) + 1.8, 2)
 
-    # The route: always on to the nearest uneaten day, across then down.
-    pos, path, eaten = (-1, 3), [(-1, 3)], {}
-    while targets:
-        goal = min(targets, key=lambda q: (abs(q[0] - pos[0]) + abs(q[1] - pos[1]), q[0], q[1]))
-        while pos != goal:
-            if pos[0] != goal[0]:
-                pos = (pos[0] + (1 if goal[0] > pos[0] else -1), pos[1])
-            else:
-                pos = (pos[0], pos[1] + (1 if goal[1] > pos[1] else -1))
-            path.append(pos)
-            if pos in targets:
-                targets.discard(pos)
-                eaten[pos] = len(path) - 1
-    while pos[0] < weeks + length:  # and away to the right
-        pos = (pos[0] + 1, pos[1])
-        path.append(pos)
+    # Eaten days shrink away under the snake and grow back with a little
+    # overshoot. CSS, so reduced-motion readers keep a whole grid.
+    pct = lambda sec: f"{max(sec, 0) / cycle * 100:.3f}%"
+    css = [".e{transform-box:fill-box;transform-origin:center}"]
+    for k, ((c, r), shade) in enumerate(sorted(days_on.items())):
+        name = f"e{k}"
+        out.append(square(c, r, f'class="e {name}" fill="{t["ink"]}" fill-opacity="{shade}"'))
+        if (c, r) in eaten:
+            at = along[eaten[(c, r)]] / speed
+            back = regrow(c)
+            css.append(
+                f".{name}{{animation:{name} {cycle}s cubic-bezier(.3,0,.2,1) {begin}s infinite}}"
+                f"@keyframes {name}{{0%,{pct(at - 0.12)}{{transform:none}}{pct(at + 0.18)},{pct(back)}{{transform:scale(0)}}"
+                f"{pct(back + 0.28)}{{transform:scale(1.15)}}{pct(back + 0.5)},100%{{transform:none}}}}"
+            )
 
-    run = (len(path) - 1) * dt
-    cycle = round(run + 2.6, 2)
-    timing = f'dur="{cycle}s" repeatCount="indefinite"'
-    for (c, r), k in sorted(eaten.items()):
-        grow = (run + 0.3 + c / weeks * 1.2) / cycle  # the days come back in a sweep
-        # A touch larger than the day, so no edge of it shows through.
-        out.append(square(c, r, f'class="moving" fill="{t["empty"]}" stroke="{t["page"]}" stroke-width="1.2" opacity="0"').replace(
-            "/>", f'><animate attributeName="opacity" values="0;1;0" keyTimes="0;{k * dt / cycle:.4f};{grow:.4f}" '
-                  f'calcMode="discrete" begin="{begin}s" {timing}/></rect>'))
-    # Every segment follows the same route, one step behind the next. The
-    # route is shifted far right and each segment far left, so before it
-    # starts a segment sits off the image.
-    off = 2000
-    route = "M" + "L".join(f"{cx(c) + off:.1f},{cy(r):.1f}" for c, r in path)
-    out.append(f'<path id="route" d="{route}" fill="none"/>')
-    for k in reversed(range(length)):
+    # The snake: the route drawn as a dash that slides along it. Nine dashes,
+    # each a little shorter, wider and stronger than the last, taper the body
+    # smoothly to the tail. At rest each dash sits before the route's start.
+    out.append(f'<path id="route" d="{"".join(d)}" fill="none"/>')
+    timing = f'begin="{begin}s" dur="{cycle}s" repeatCount="indefinite"'
+    keys = f'keyTimes="0;{run / cycle:.4f};1" {timing}'
+    full, body, layers = length * step, cell * 0.66, 9
+    for i in range(layers):
+        f = i / (layers - 1)
+        dash = full * (1 - 0.5 * f)
         out.append(
-            f'<rect class="moving" x="{-off - cell / 2:.1f}" y="{-cell / 2:.1f}" width="{cell}" height="{cell}" '
-            f'rx="{cell * 0.18:.1f}" fill="{t["red"]}" fill-opacity="{1 - k * 0.7 / length:.2f}">'
-            f'<animateMotion begin="{begin + k * dt:.2f}s" {timing} calcMode="linear" '
-            f'keyPoints="0;1;1" keyTimes="0;{run / cycle:.4f};1"><mpath href="#route"/></animateMotion></rect>'
+            f'<use class="moving" href="#route" fill="none" stroke="{t["red"]}" stroke-opacity="{0.45 + 0.55 * f:.2f}" '
+            f'stroke-width="{body * (0.25 + 0.75 * f):.2f}" stroke-linecap="round" stroke-linejoin="round" '
+            f'stroke-dasharray="{dash:.1f} {travel + full:.0f}" stroke-dashoffset="{dash:.1f}">'
+            f'<animate attributeName="stroke-dashoffset" values="{dash:.1f};{dash - travel:.1f};{dash - travel:.1f}" {keys}/></use>'
         )
+    # The head: an oval turned along the route, eyes forward.
+    out.append(
+        f'<g class="moving" opacity="0"><ellipse rx="{cell * 0.5:.2f}" ry="{cell * 0.42:.2f}" fill="{t["red"]}"/>'
+        + "".join(f'<circle cx="{cell * 0.2:.2f}" cy="{side * cell * 0.2:.2f}" r="{max(cell * 0.09, 0.8):.2f}" fill="{t["page"]}"/>'
+                  for side in (-1, 1))
+        + f'<animate attributeName="opacity" values="1;1" {timing}/>'
+        f'<animateMotion rotate="auto" calcMode="linear" keyPoints="0;1;1" {keys}><mpath href="#route"/></animateMotion></g>'
+    )
     months = []
     for c in range(weeks):
         day1 = next((first + timedelta(days=c * 7 + k) for k in range(7) if (first + timedelta(days=c * 7 + k)).day == 1), None)
         if day1:
             months.append((x0 + c * step + (step - cell) / 2, day1))
-    return out, months, sum(counts)
+    return out, months, sum(counts), "".join(css)
 
 
 def header_svg(t: dict, data: dict, narrow: bool = False) -> str:
@@ -398,8 +460,10 @@ def header_svg(t: dict, data: dict, narrow: bool = False) -> str:
         rule, caption = 152, "My last twelve months on GitHub, one square per day"
     body.append(f'<rect class="wipe" y="{rule}" width="{width}" height="1.5" fill="{t["ink"]}"/>')
 
-    grid, months, total = snake_grid(t, days, 0, grid_top, width, weeks, begin=1.4,
-                                     dt=0.07 if narrow else 0.055, length=5 if narrow else 7)
+    # About nine squares a second on a wide screen, a little slower on a phone.
+    grid, months, total, grid_css = snake_grid(t, days, 0, grid_top, width, weeks, begin=1.4,
+                                               speed=width / weeks / (0.13 if narrow else 0.11),
+                                               length=5 if narrow else 7)
     body.append(up(0.6, text(0, rule + 34, caption, TEXT, 14, t["quiet"])))
     body.append(up(0.7, text(width, rule + 34, f"{total:,} contributions", TEXT, 14, t["ink"], anchor="end", tabular=True)))
     body += grid
@@ -417,7 +481,7 @@ def header_svg(t: dict, data: dict, narrow: bool = False) -> str:
         f".up{{animation:up .8s {ease} backwards}}@keyframes up{{from{{opacity:0;transform:translateY(8px)}}}}"
         f".wipe{{transform-box:fill-box;transform-origin:0 0;animation:wipe 1s {ease} .3s backwards}}"
         "@keyframes wipe{from{transform:scaleX(0)}}"
-    )
+    ) + grid_css
     span = "six" if narrow else "twelve"
     label = (f"AK Rahul, AI developer building multi-agent systems; M.Tech student at CUSAT; Bangalore. "
              f"Below, my contributions over the last {span} months, one square per day: {total} in all.")
@@ -658,7 +722,8 @@ def art_agents(t, x, y, w, h, turn):
                 hit = c * stage
                 out.append(
                     f'<circle class="moving" cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{t["red"]}" opacity="0">'
-                    f'<animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{hit - .004:.3f};{hit:.3f};{hit + .04:.3f};1" {timing}/></circle>'
+                    f'<animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{hit - .01:.3f};{hit + .004:.3f};{hit + .07:.3f};1" '
+                    f'calcMode="spline" keySplines="0 0 1 1;.2 .8 .3 1;.4 0 .2 1;0 0 1 1" {timing}/></circle>'
                 )
     for c, label in enumerate(("repo", "scanners", "lead", "analysts", "critic", "report")):
         out.append(text(nodes[c][0][0], y + h - 2, label, TEXT, 12.5, t["ink"] if c == 2 else t["quiet"], anchor="middle"))
@@ -667,9 +732,10 @@ def art_agents(t, x, y, w, h, turn):
         a, b = c * stage, (c + 0.9) * stage
         pulses.append(
             f'<circle r="2.8" fill="{t["red"]}" opacity="0">'
-            f'<animateMotion path="{d}" {timing} calcMode="linear" keyPoints="0;0;1;1" keyTimes="0;{a:.3f};{b:.3f};1"/>'
+            f'<animateMotion path="{d}" {timing} calcMode="spline" keyPoints="0;0;1;1" keyTimes="0;{a:.3f};{b:.3f};1" '
+            f'keySplines="0 0 1 1;.45 0 .55 1;0 0 1 1"/>'
             f'<animate attributeName="opacity" {timing} values="0;0;1;1;0;0" '
-            f'keyTimes="0;{a:.3f};{a + 0.002:.3f};{b - 0.002:.3f};{b:.3f};1"/></circle>'
+            f'keyTimes="0;{a:.3f};{a + 0.006:.3f};{b - 0.006:.3f};{b:.3f};1"/></circle>'
         )
     out.append(f'<g class="moving">{"".join(pulses)}</g>')
     return "".join(out)
@@ -723,12 +789,14 @@ def art_kanban(t, x, y, w, h, turn):
     a = ACT * 100
     out.append("<style>.move{transform-box:fill-box;transform-origin:center}" + turn_css(
         "move", turn,
+        # fade from Done, appear in Doing, lift, glide over, set down, settle
         f"0%,{a:.1f}%,100%{{transform:none;opacity:1}}"
-        f"{a * .12:.1f}%{{transform:none;opacity:0}}"
-        f"{a * .16:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px);opacity:0}}"
-        f"{a * .3:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px);opacity:1}}"
-        f"{a * .45:.1f}%{{transform:translate(-{dx - 6:.0f}px,-{dy + 6}px) rotate(-3deg)}}"
-        f"{a * .85:.1f}%{{transform:translate(0,-4px) rotate(1deg)}}",
+        f"{a * .1:.1f}%{{transform:scale(.96);opacity:0}}"
+        f"{a * .13:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px) scale(.96);opacity:0}}"
+        f"{a * .25:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px);opacity:1}}"
+        f"{a * .36:.1f}%{{transform:translate(-{dx - 4:.0f}px,-{dy + 5}px) rotate(-3deg) scale(1.03)}}"
+        f"{a * .76:.1f}%{{transform:translate(0,-5px) rotate(1.5deg) scale(1.03)}}"
+        f"{a * .88:.1f}%{{transform:translate(0,1px) scale(.995)}}",
     ) + "</style>")
     return "".join(out)
 
@@ -747,18 +815,21 @@ def art_prices(t, x, y, w, h, turn):
     band = [(i, values[i] + (i - split) * 0.45) for i in range(split, n)]
     band += [(i, values[i] - (i - split) * 0.45) for i in reversed(range(split, n))]
     tx = sx(split)
-    a = ACT * 100
+    reach = x + w + 4 - tx
+    # Scene: the forecast draws back to today, then out again, behind a clip
+    # whose width moves, so the dashed line is never stretched.
+    timing = f'begin="{turn * SLOT}s" dur="{CYCLE}s" repeatCount="indefinite"'
     return "".join([
-        f'<g class="ahead"><polygon points="{" ".join(f"{sx(i):.1f},{sy(v):.1f}" for i, v in band)}" fill="{t["red"]}" fill-opacity=".14"/>',
+        f'<clipPath id="ahead"><rect x="{tx:.1f}" y="{y}" width="{reach:.1f}" height="{h}">'
+        f'<animate attributeName="width" values="{reach:.1f};0;0;{reach:.1f};{reach:.1f}" '
+        f'keyTimes="0;{ACT * .3:.3f};{ACT * .38:.3f};{ACT:.3f};1" calcMode="spline" '
+        f'keySplines=".55 0 .85 .4;0 0 1 1;.2 .6 .3 1;0 0 1 1" {timing}/></rect></clipPath>',
+        f'<g clip-path="url(#ahead)"><polygon points="{" ".join(f"{sx(i):.1f},{sy(v):.1f}" for i, v in band)}" fill="{t["red"]}" fill-opacity=".14"/>',
         f'<polyline points="{" ".join(f"{sx(i):.1f},{sy(values[i]):.1f}" for i in range(split, n))}" fill="none" stroke="{t["red"]}" stroke-width="1.8" stroke-dasharray="5 3"/></g>',
         f'<line x1="{tx:.1f}" y1="{y + 10}" x2="{tx:.1f}" y2="{y + h}" stroke="{t["mark"]}" stroke-dasharray="3 3"/>',
         f'<polyline points="{" ".join(f"{sx(i):.1f},{sy(values[i]):.1f}" for i in range(split + 1))}" fill="none" stroke="{t["ink"]}" stroke-width="1.8"/>',
         text(tx - 6, y + 10, "today", TEXT, 13, t["quiet"], anchor="end"),
         text(x + w, y + 10, "forecast", TEXT, 13, t["ink"], anchor="end"),
-        "<style>.ahead{transform-box:fill-box;transform-origin:0 50%}" + turn_css(
-            "ahead", turn,
-            f"0%,100%{{transform:none;opacity:1}}{a * .2:.1f}%{{transform:scaleX(0);opacity:0}}{a * .25:.1f}%{{transform:scaleX(0);opacity:1}}{a:.1f}%{{transform:none}}",
-        ) + "</style>",
     ])
 
 
@@ -781,14 +852,15 @@ def art_pixels(t, x, y, w, h, turn):
     for px, py in bits:  # each bit flares as the scan line crosses it
         delay = turn * SLOT + (px - ox) / span * sweep
         out.append(f'<rect x="{px - 1:.1f}" y="{py - 1}" width="{cell + 2}" height="{cell + 2}" rx="2" fill="none" stroke="{t["red"]}" stroke-width="1.5" '
-                   f'class="moving" opacity="0"><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.005;.06;1" '
+                   f'class="moving" opacity="0"><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.012;.09;1" '
+                   f'calcMode="spline" keySplines=".2 .8 .3 1;.4 0 .2 1;0 0 1 1" '
                    f'dur="{CYCLE}s" begin="{delay:.2f}s" repeatCount="indefinite"/></rect>')
         out.append(f'<circle cx="{px + cell / 2:.1f}" cy="{py + cell / 2}" r="3" fill="{t["red"]}"/>')
     out.append(
         f'<rect class="moving" x="{ox - 1:.1f}" y="{y - 4}" width="2" height="{rows * step + 6}" fill="{t["red"]}" opacity="0">'
         f'<animate attributeName="x" values="{ox - 1:.1f};{ox + span:.1f};{ox + span:.1f}" keyTimes="0;{ACT * .8:.3f};1" '
         f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/>'
-        f'<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.005;{ACT * .8:.3f};{ACT * .8 + .005:.3f};1" '
+        f'<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.012;{ACT * .8 - .012:.3f};{ACT * .8:.3f};1" '
         f'dur="{CYCLE}s" begin="{turn * SLOT}s" repeatCount="indefinite"/></rect>'
     )
     return "".join(out)
