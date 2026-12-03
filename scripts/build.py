@@ -1,26 +1,26 @@
-"""Rebuild the generated parts of the profile README.
+"""Draw every image in the profile README, in a light and a dark version.
 
-Writes a light and a dark version of every image in assets/:
-  header-*.svg          name, roles, and a trace of one agent run
-  stats-*.svg           repo, star and follower counts, top languages
+  header-*.svg          name, roles, and a trace of one DrRepo audit
+  section-work-*.svg    title over the project cards
   project-<repo>-*.svg  one card per featured project, each with its own drawing
-and rewrites the block between the `recent` markers in README.md.
+  activity-*.svg        recent repositories on a twelve-month timeline
+  stack-*.svg           the tools I work with
+  stats-*.svg           repo, star and follower counts, top languages
 
-Text is set in Archivo (assets/fonts, SIL OFL). Each SVG embeds only the
-glyphs it uses, so it renders identically everywhere and stays small.
+Text is set in Archivo (assets/fonts, SIL OFL) and drawn as glyph outlines,
+shaped with HarfBuzz. GitHub serves README images with a CSP that blocks web
+fonts, so outlines are the only way the type looks the same everywhere.
 
 Data comes from the public GitHub REST API. Set GITHUB_TOKEN to avoid the
 60 requests/hour unauthenticated limit (the workflow does). For local work,
 `--data FILE` reads the API data from FILE, or fetches and saves it there.
-Output only changes when the data changes, so daily runs make no noise commits.
+Images only change when the data does, so daily runs make no noise commits.
 
-Needs: pip install fonttools brotli
+Needs: pip install fonttools uharfbuzz
 """
 
 from __future__ import annotations
 
-import base64
-import io
 import json
 import math
 import os
@@ -28,21 +28,21 @@ import random
 import re
 import sys
 import urllib.request
-from datetime import datetime, timezone
-from html import escape, unescape
+from datetime import date, datetime, timezone
+from html import escape
 from pathlib import Path
 
-from fontTools import subset
+import uharfbuzz as hb
+from fontTools.pens.svgPathPen import SVGPathPen
 from fontTools.ttLib import TTFont
 
 USER = "ak-rahul"
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 FONTS = ASSETS / "fonts"
-README = ROOT / "README.md"
 
-RECENT_COUNT = 6
-# Repos left out of the recent list.
+ACTIVITY_COUNT = 8
+# Repos left out of the activity timeline.
 HIDDEN = {"lecture-gpt"}
 # Notebook outputs and markup inflate byte counts without saying much about
 # what someone writes, so they are left out of the language breakdown.
@@ -67,50 +67,62 @@ THEMES = {
 
 
 class Face:
-    """One static Archivo instance: measures text and embeds itself as a subset."""
+    """One static Archivo instance: shapes text with HarfBuzz and supplies glyph outlines."""
 
-    def __init__(self, file: str, css_class: str, family: str, fallback: str, tracking: float = 0.0):
-        self.path = FONTS / file
-        font = TTFont(self.path)
-        self.cmap = font.getBestCmap()
-        self.advance = font["hmtx"].metrics
-        self.upm = font["head"].unitsPerEm
-        self.css_class, self.family, self.fallback, self.tracking = css_class, family, fallback, tracking
+    def __init__(self, file: str, key: str, tracking: float = 0.0):
+        path = FONTS / file
+        self.font = TTFont(path)
+        self.glyph_set = self.font.getGlyphSet()
+        self.upm = self.font["head"].unitsPerEm
+        self.hb_font = hb.Font(hb.Face(hb.Blob.from_file_path(str(path))))
+        self.key, self.tracking = key, tracking
+        self.outlines: dict[int, str] = {}
 
-    def width(self, text: str, size: float) -> float:
-        units = sum(self.advance[self.cmap.get(ord(ch), ".notdef")][0] for ch in text)
-        return units * size / self.upm + self.tracking * size * len(text)
+    def shape(self, s: str, tabular: bool = False) -> tuple[list[tuple[int, float]], float]:
+        """Glyph ids with x positions, and the advance width, all in font units."""
+        buffer = hb.Buffer()
+        buffer.add_str(s)
+        buffer.guess_segment_properties()
+        hb.shape(self.hb_font, buffer, {"kern": True, "liga": True, "tnum": tabular})
+        track = self.tracking * self.upm
+        glyphs, x = [], 0.0
+        for info, pos in zip(buffer.glyph_infos, buffer.glyph_positions):
+            glyphs.append((info.codepoint, x + pos.x_offset))
+            x += pos.x_advance + track
+        return glyphs, x - track if glyphs else 0.0
 
-    def font_face(self, chars: set[str]) -> str:
-        font = TTFont(self.path, recalcTimestamp=False)
-        options = subset.Options()
-        options.flavor = "woff2"
-        options.layout_features = ["kern", "tnum"]
-        options.hinting = False
-        subsetter = subset.Subsetter(options)
-        subsetter.populate(text="".join(sorted(chars | {" "})))
-        subsetter.subset(font)
-        buffer = io.BytesIO()
-        font.save(buffer)
-        data = base64.b64encode(buffer.getvalue()).decode()
-        return f"@font-face{{font-family:{self.family};src:url(data:font/woff2;base64,{data}) format('woff2')}}"
+    def width(self, s: str, size: float) -> float:
+        return self.shape(s)[1] * size / self.upm
 
-    def css(self) -> str:
-        spacing = f";letter-spacing:{self.tracking}em" if self.tracking else ""
-        return f".{self.css_class}{{font-family:{self.family},{self.fallback}{spacing}}}"
-
-
-DISPLAY = Face("archivo-display.ttf", "d", "AD", "'Arial Black',Arial,sans-serif", tracking=-0.02)
-TEXT = Face("archivo-text.ttf", "t", "AT", "Arial,Helvetica,sans-serif")
+    def outline(self, gid: int) -> str:
+        if gid not in self.outlines:
+            pen = SVGPathPen(self.glyph_set, ntos=lambda v: f"{v:.0f}")
+            self.glyph_set[self.font.getGlyphName(gid)].draw(pen)
+            self.outlines[gid] = pen.getCommands()
+        return self.outlines[gid]
 
 
-def text(x, y, s, face, size, fill, anchor="start", extra="", cls=""):
-    anchor_attr = f' text-anchor="{anchor}"' if anchor != "start" else ""
-    classes = f"{face.css_class} {cls}".strip()
-    return (
-        f'<text x="{x:.1f}" y="{y:.1f}" class="{classes}" font-size="{size}" '
-        f'fill="{fill}"{anchor_attr}{extra}>{escape(s)}</text>'
+DISPLAY = Face("archivo-display.ttf", "d", tracking=-0.02)
+TEXT = Face("archivo-text.ttf", "t")
+FACES = {face.key: face for face in (DISPLAY, TEXT)}
+
+
+def text(x, y, s, face, size, fill, anchor="start", halo=None, tabular=False):
+    """Set a line of text as outlines. (x, y) is the baseline start, middle or end."""
+    glyphs, advance = face.shape(s, tabular)
+    scale = size / face.upm
+    x -= {"start": 0, "middle": advance * scale / 2, "end": advance * scale}[anchor]
+    uses = "".join(
+        f'<use href="#{face.key}{gid}" x="{gx:.0f}"/>' for gid, gx in glyphs if face.outline(gid)
     )
+    place = f'transform="translate({x:.1f} {y:.1f}) scale({scale:.5f} {-scale:.5f})"'
+    # A halo is a separate stroked copy underneath: paint-order does not
+    # reach through <use> in every browser.
+    under = (
+        f'<g {place} fill="{halo}" stroke="{halo}" stroke-width="{5 / scale:.0f}" stroke-linejoin="round">{uses}</g>'
+        if halo else ""
+    )
+    return f'{under}<g {place} fill="{fill}">{uses}</g>'
 
 
 def wrap(s: str, face: Face, size: float, width: float) -> list[str]:
@@ -126,15 +138,27 @@ def wrap(s: str, face: Face, size: float, width: float) -> list[str]:
 
 
 def svg(width: int, height: int, label: str, body: str, css: str = "") -> str:
-    chars = {ch for chunk in re.findall(r">([^<>]+)<", body) for ch in unescape(chunk)}
-    faces = [face for face in (DISPLAY, TEXT) if re.search(rf'class="{face.css_class}[" ]', body)]
-    style = "".join(face.font_face(chars) + face.css() for face in faces)
-    style += "text{font-kerning:normal}.n{font-feature-settings:'tnum'}" + css
+    used = sorted(set(re.findall(r'href="#([dt])(\d+)"', body)), key=lambda kv: (kv[0], int(kv[1])))
+    defs = "".join(f'<path id="{key}{gid}" d="{FACES[key].outline(int(gid))}"/>' for key, gid in used)
+    style = f"<style>{css}</style>" if css else ""
     return (
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-label="{escape(label)}">'
-        f"<style>{style}</style>{body}</svg>\n"
+        f"{style}<defs>{defs}</defs>{body}</svg>\n"
     )
+
+
+SECTION_TOP = 24  # air above each section's rule, so images stack with an even rhythm
+
+
+def section(t: dict, title: str, note: str = "") -> list[str]:
+    """Heavy rule, title, and an optional note on the right: the top of every section."""
+    y = SECTION_TOP
+    out = [f'<rect y="{y}" width="860" height="5" fill="{t["ink"]}"/>',
+           text(-2, y + 46, title, DISPLAY, 30, t["ink"])]
+    if note:
+        out.append(text(860, y + 46, note, TEXT, 14, t["quiet"], anchor="end"))
+    return out
 
 
 # --------------------------------------------------------------------- data
@@ -169,7 +193,7 @@ def fetch() -> dict:
             if name not in IGNORED_LANGUAGES:
                 languages[name] = languages.get(name, 0) + size
 
-    keep = ("name", "html_url", "description", "language", "pushed_at", "stargazers_count")
+    keep = ("name", "html_url", "description", "language", "created_at", "pushed_at", "stargazers_count")
     return {
         "user": {"followers": user["followers"], "created_at": user["created_at"]},
         "repos": [{key: r[key] for key in keep} for r in own],
@@ -207,7 +231,6 @@ TRACE = [
     ("critic", 0.74, 0.84, "mark"),
     ("scored report", 0.84, 1.00, "ink"),
 ]
-RUN_SECONDS = 2.4
 
 
 def header_svg(t: dict) -> str:
@@ -224,15 +247,16 @@ def header_svg(t: dict) -> str:
         body.append(text(right, 80 + i * 21, line, TEXT, 15, colour, anchor="end"))
 
     body.append(f'<rect x="{left}" y="150" width="{right - left}" height="1.5" fill="{t["ink"]}"/>')
-    body.append(text(left, 182, "One audit by DrRepo, my multi-agent repository checker, drawn as a trace. Timings are illustrative.", TEXT, 14, t["quiet"]))
+    body.append(text(left, 182, "One audit by DrRepo, my multi-agent repository checker, drawn as a trace.", TEXT, 14, t["quiet"]))
+    body.append(text(right, 182, "Timings are illustrative", TEXT, 14, t["quiet"], anchor="end"))
 
-    top, row = 206, 21
+    top, row = 214, 21
     x0 = left + 232
     span = right - x0
     bottom = top + row * (len(TRACE) - 1) + 6
     for q in (0, 0.25, 0.5, 0.75, 1):
         x = x0 + span * q
-        body.append(f'<line x1="{x:.1f}" y1="{top - 14}" x2="{x:.1f}" y2="{bottom + 8}" stroke="{t["rule"]}"/>')
+        body.append(f'<line x1="{x:.1f}" y1="{top - 16}" x2="{x:.1f}" y2="{bottom + 8}" stroke="{t["rule"]}"/>')
 
     # Tree lines tying the child spans to the root span.
     body.append(
@@ -245,29 +269,24 @@ def header_svg(t: dict) -> str:
 
     for i, (label, start, end, colour) in enumerate(TRACE):
         y = top + i * row
-        indent = 0 if i == 0 else 17
         face = DISPLAY if i == 0 else TEXT
-        body.append(text(left + indent, y, label, face, 14, t["ink"]))
+        body.append(text(left + (0 if i == 0 else 17), y, label, face, 14, t["ink"]))
         bx, bw = x0 + span * start, max(span * (end - start), 6)
-        duration = max(0.3, (end - start) * RUN_SECONDS)
-        delay = 0.3 + start * RUN_SECONDS
-        body.append(
-            f'<rect class="g" x="{bx:.1f}" y="{y - 10}" width="{bw:.1f}" height="10" rx="3" fill="{t[colour]}" '
-            f'style="animation-duration:{duration:.2f}s;animation-delay:{delay:.2f}s"/>'
-        )
+        body.append(f'<rect x="{bx:.1f}" y="{y - 10}" width="{bw:.1f}" height="10" rx="3" fill="{t[colour]}"/>')
         if colour == "red":
-            body.append(text(bx + bw + 8, y, "plans which categories get a deep look", TEXT, 13, t["ink"], cls="f",
-                             extra=f' style="animation-delay:{delay + duration:.2f}s" paint-order="stroke" '
-                                   f'stroke="{t["page"]}" stroke-width="5"'))
+            body.append(text(bx + bw + 8, y, "plans which categories get a deep look", TEXT, 13, t["ink"], halo=t["page"]))
 
+    # A playhead sweeps the trace once when the image loads. It is hidden at
+    # rest, so a still snapshot (mobile app, link preview) shows the full trace.
+    body.append(f'<rect class="playhead" x="{x0 - 1}" y="{top - 16}" width="2" height="{bottom - top + 24}" fill="{t["red"]}"/>')
     css = (
-        ".g{transform-box:fill-box;transform-origin:left center;"
-        "animation:grow .6s cubic-bezier(.3,.7,.3,1) both}"
-        "@keyframes grow{from{transform:scaleX(0)}}"
-        ".f{animation:fade .4s ease both}@keyframes fade{from{opacity:0}}"
-        "@media (prefers-reduced-motion:reduce){.g,.f{animation:none}}"
+        ".playhead{opacity:0;animation:sweep 2.6s cubic-bezier(.4,0,.2,1) .5s 1}"
+        f"@keyframes sweep{{0%{{opacity:1;transform:translateX(0)}}90%{{opacity:1}}"
+        f"100%{{opacity:0;transform:translateX({span}px)}}}}"
+        "@media (prefers-reduced-motion:reduce){.playhead{animation:none}}"
     )
-    return svg(860, bottom + 20, "AK Rahul, AI developer and M.Tech student at CUSAT, with a trace of one DrRepo audit.", "".join(body), css)
+    label = "AK Rahul, AI developer and M.Tech student at CUSAT, with a trace of one DrRepo audit."
+    return svg(860, bottom + 18, label, "".join(body), css)
 
 
 # --------------------------------------------------------------------- stats
@@ -278,7 +297,6 @@ def percent(share: float) -> str:
 
 
 def stats_svg(t: dict, data: dict) -> str:
-    left, right = 0, 860
     repos, user = data["repos"], data["user"]
     joined = datetime.strptime(user["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
     figures = [
@@ -288,10 +306,10 @@ def stats_svg(t: dict, data: dict) -> str:
         (f"{(datetime.now(timezone.utc) - joined).days // 365}+", "years on GitHub"),
     ]
 
-    body = [f'<rect x="{left}" y="0" width="{right - left}" height="1.5" fill="{t["ink"]}"/>']
+    body = section(t, "On GitHub")
     for i, (value, label) in enumerate(figures):
-        x, y = left + (i % 2) * 190, 96 + (i // 2) * 108
-        body.append(text(x - 2, y, value, DISPLAY, 64, t["ink"], cls="n"))
+        x, y = (i % 2) * 190, 160 + (i // 2) * 108
+        body.append(text(x - 2, y, value, DISPLAY, 64, t["ink"], tabular=True))
         body.append(text(x, y + 26, label, TEXT, 14, t["quiet"]))
 
     total = sum(data["languages"].values()) or 1
@@ -300,21 +318,113 @@ def stats_svg(t: dict, data: dict) -> str:
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
 
-    x0 = 452
+    x0, right = 452, 860
     heading = f"Mostly {rows[0][0]}, then {rows[1][0]}" if len(rows) > 1 else f"Mostly {rows[0][0]}"
-    body.append(text(x0, 46, heading, DISPLAY, 22, t["ink"]))
-    body.append(text(x0, 70, "Share of code across my repositories, by bytes", TEXT, 13, t["quiet"]))
-    bar_x, bar_w = x0 + 112, right - 52 - (x0 + 112)
+    body.append(text(x0, 116, heading, DISPLAY, 20, t["ink"]))
+    body.append(text(x0, 140, "Share of code across my repositories, by bytes", TEXT, 13, t["quiet"]))
+    bar_x = x0 + 112
+    bar_w = right - 52 - bar_x
     largest = rows[0][1]
     for i, (name, size) in enumerate(rows):
-        y = 108 + i * 30
+        y = 176 + i * 30
         body.append(text(x0, y, name, TEXT, 14, t["ink"]))
         width = max(bar_w * size / largest, 4)
         body.append(f'<rect x="{bar_x}" y="{y - 10}" width="{width:.1f}" height="10" rx="3" fill="{t["red"] if i == 0 else t["mark"]}"/>')
-        body.append(text(right, y, percent(size / total), TEXT, 14, t["ink"], anchor="end", cls="n"))
+        body.append(text(right, y, percent(size / total), TEXT, 14, t["ink"], anchor="end", tabular=True))
 
-    height = 108 + (len(rows) - 1) * 30 + 22
-    return svg(860, max(height, 250), f"{len(repos)} public repositories; {heading}", "".join(body))
+    height = max(176 + (len(rows) - 1) * 30, 294) + 24
+    return svg(860, height, f"{len(repos)} public repositories; {heading}", "".join(body))
+
+
+# --------------------------------------------------------------------- activity
+
+
+def activity_svg(t: dict, data: dict) -> str:
+    """Recent repositories as bars from creation to latest push, over twelve months."""
+    def day(stamp: str) -> date:
+        return datetime.strptime(stamp[:10], "%Y-%m-%d").date()
+
+    repos = sorted(
+        (r for r in data["repos"] if r["name"].lower() != USER.lower() and r["name"] not in HIDDEN),
+        key=lambda r: r["pushed_at"],
+        reverse=True,
+    )[:ACTIVITY_COUNT]
+
+    # The axis covers whole months, so the image only changes with the data
+    # or at a month boundary, never just because a day passed.
+    latest = day(repos[0]["pushed_at"]) if repos else date.today()
+    end = date(latest.year + latest.month // 12, latest.month % 12 + 1, 1)
+    start = date(end.year - 1, end.month, 1)
+    x0, x1 = 220, 790
+    span = (end - start).days
+    sx = lambda d: x0 + (min(max(d, start), end) - start).days / span * (x1 - x0)
+
+    body = section(t, "Recent work", "Each bar runs from a repository's first commit to its latest push")
+    top, row = 116, 28
+    bottom = top + row * (len(repos) - 1) + 8
+
+    # Month grid and labels.
+    y, m = start.year, start.month
+    while date(y, m, 1) <= end:
+        x = sx(date(y, m, 1))
+        body.append(f'<line x1="{x:.1f}" y1="{top - 18}" x2="{x:.1f}" y2="{bottom}" stroke="{t["rule"]}"/>')
+        if date(y, m, 1) < end:
+            nxt = date(y + m // 12, m % 12 + 1, 1)
+            label = f"{date(y, m, 1):%b}" + (f" {y}" if m == 1 or (y, m) == (start.year, start.month) else "")
+            mid = (x + sx(nxt)) / 2
+            body.append(text(mid, bottom + 22, label, TEXT, 13, t["quiet"], anchor="middle"))
+        y, m = y + m // 12, m % 12 + 1
+
+    for i, repo in enumerate(repos):
+        cy = top + i * row
+        created, pushed = day(repo["created_at"]), day(repo["pushed_at"])
+        colour = t["red"] if i == 0 else t["mark"]
+        body.append(text(0, cy, repo["name"], TEXT, 14, t["ink"]))
+        a, b = sx(created), sx(pushed)
+        if created < start:  # started before the window: a fading tail at the left edge
+            body.append(f'<rect x="{x0}" y="{cy - 9}" width="{max(b - x0, 4):.1f}" height="8" rx="3" fill="{colour}" fill-opacity=".9"/>')
+            body.append(f'<rect x="{x0 - 14}" y="{cy - 9}" width="14" height="8" fill="url(#tail{0 if i == 0 else 1})"/>')
+        else:
+            body.append(f'<rect x="{a:.1f}" y="{cy - 9}" width="{max(b - a, 4):.1f}" height="8" rx="3" fill="{colour}"/>')
+        body.append(f'<circle cx="{b:.1f}" cy="{cy - 5}" r="4.5" fill="{colour}" stroke="{t["page"]}" stroke-width="2"/>')
+        body.append(text(860, cy, f"{pushed.day} {pushed:%b}", TEXT, 13, t["quiet"], anchor="end", tabular=True))
+
+    gradients = "".join(
+        f'<linearGradient id="tail{k}"><stop offset="0" stop-color="{c}" stop-opacity="0"/>'
+        f'<stop offset="1" stop-color="{c}" stop-opacity=".9"/></linearGradient>'
+        for k, c in ((0, t["red"]), (1, t["mark"]))
+    )
+    names = ", ".join(r["name"] for r in repos[:3])
+    return svg(860, bottom + 48, f"Recently pushed repositories: {names} and more", gradients + "".join(body))
+
+
+# --------------------------------------------------------------------- stack
+
+STACK = [
+    ("Agents and LLMs", "LangChain, LangGraph, RAG, vector databases, OpenAI, Gemini, Groq"),
+    ("Machine learning", "PyTorch, Hugging Face Transformers, scikit-learn, XGBoost, LightGBM"),
+    ("Web", "Next.js, React, TypeScript, FastAPI, Streamlit, Gradio"),
+    ("Infrastructure", "Docker, GitHub Actions, Supabase, MongoDB, Firebase"),
+    ("Languages", "Python, TypeScript, Java, C, C++, SQL"),
+]
+
+
+def stack_svg(t: dict) -> str:
+    body = section(t, "What I work with")
+    top, row = 112, 38
+    for i, (group, tools) in enumerate(STACK):
+        y = top + i * row
+        body.append(text(0, y, group, DISPLAY, 15, t["ink"]))
+        body.append(text(220, y, tools, TEXT, 15, t["ink"]))
+        if i < len(STACK) - 1:
+            body.append(f'<rect y="{y + 14}" width="860" height="1" fill="{t["rule"]}"/>')
+    height = top + row * (len(STACK) - 1) + 30
+    return svg(860, height, "Tools: " + "; ".join(f"{g}: {s}" for g, s in STACK), "".join(body))
+
+
+def work_title_svg(t: dict) -> str:
+    body = section(t, "Things I've built", "Each card links to the project")
+    return svg(860, SECTION_TOP + 66, "Things I've built", "".join(body))
 
 
 # --------------------------------------------------------------------- projects
@@ -339,7 +449,7 @@ def art_banana(t, x, y, w, h):
     out.append(f'<polyline points="{" ".join(f"{sx(a):.1f},{sy(b):.1f}" for a, b in walk)}" fill="none" stroke="{t["red"]}" stroke-width="1.6"/>')
     out += [f'<circle cx="{sx(a):.1f}" cy="{sy(b):.1f}" r="2.6" fill="{t["red"]}"/>' for a, b in walk[:-1]]
     out.append(f'<circle cx="{sx(1):.1f}" cy="{sy(1):.1f}" r="5" fill="{t["red"]}" stroke="{t["page"]}" stroke-width="2"/>')
-    out.append(text(sx(1) + 12, sy(1) + 18, "f(1, 1) = 0", TEXT, 13, t["ink"], extra=f' paint-order="stroke" stroke="{t["page"]}" stroke-width="4"'))
+    out.append(text(sx(1) + 12, sy(1) + 18, "f(1, 1) = 0", TEXT, 13, t["ink"], halo=t["page"]))
     return "".join(out)
 
 
@@ -457,7 +567,7 @@ def project_svg(t: dict, name: str, about: str, art, column: int) -> str:
     width, inner = 420, 408
     x = 0 if column == 0 else width - inner
     body = [f'<g transform="translate({x} 0)">',
-            f'<rect width="{inner}" height="5" fill="{t["ink"]}"/>', art(t, 0, 26, inner, 134)]
+            f'<rect width="{inner}" height="1.5" fill="{t["ink"]}"/>', art(t, 0, 26, inner, 134)]
     body.append(text(-1, 200, name, DISPLAY, 24, t["ink"]))
     for i, line in enumerate(wrap(about, TEXT, 14, inner)[:2]):
         body.append(text(0, 226 + i * 20, line, TEXT, 14, t["quiet"]))
@@ -465,35 +575,7 @@ def project_svg(t: dict, name: str, about: str, art, column: int) -> str:
     return svg(width, 254, f"{name}: {about}", "".join(body))
 
 
-# --------------------------------------------------------------------- readme
-
-
-def recent_block(repos: list) -> str:
-    recent = sorted(
-        (r for r in repos if r["name"].lower() != USER.lower() and r["name"] not in HIDDEN),
-        key=lambda r: r["pushed_at"],
-        reverse=True,
-    )[:RECENT_COUNT]
-
-    lines = []
-    for repo in recent:
-        pushed = datetime.strptime(repo["pushed_at"], "%Y-%m-%dT%H:%M:%SZ")
-        pushed = f"{pushed.day}&nbsp;{pushed:%b}&nbsp;{pushed.year}"
-        about = (repo["description"] or repo["language"] or "").strip()
-        # Keep each entry to one line: first sentence, no leading emoji.
-        about = re.sub(r"^[^\w(]+", "", about).split(". ")[0].rstrip(".")
-        lines.append(
-            f'<tr><td><a href="{repo["html_url"]}"><b>{escape(repo["name"])}</b></a></td>'
-            f"<td>{escape(about)}</td><td>{pushed}</td></tr>"
-        )
-    return "<table>\n" + "\n".join(lines) + "\n</table>"
-
-
-def replace_block(text_: str, marker: str, content: str) -> str:
-    pattern = re.compile(rf"(<!-- {marker}:start -->).*?(<!-- {marker}:end -->)", re.DOTALL)
-    if not pattern.search(text_):
-        raise SystemExit(f"README is missing the {marker} markers")
-    return pattern.sub(lambda m: f"{m.group(1)}\n{content}\n{m.group(2)}", text_)
+# --------------------------------------------------------------------- output
 
 
 def write(path: Path, content: str) -> None:
@@ -506,10 +588,12 @@ def main() -> None:
     data = load_data(sys.argv[1:])
     for name, theme in THEMES.items():
         write(ASSETS / f"header-{name}.svg", header_svg(theme))
-        write(ASSETS / f"stats-{name}.svg", stats_svg(theme, data))
+        write(ASSETS / f"section-work-{name}.svg", work_title_svg(theme))
         for i, (repo, about, art) in enumerate(PROJECTS):
             write(ASSETS / f"project-{repo.lower()}-{name}.svg", project_svg(theme, repo, about, art, i % 2))
-    write(README, replace_block(README.read_text(encoding="utf-8"), "recent", recent_block(data["repos"])))
+        write(ASSETS / f"activity-{name}.svg", activity_svg(theme, data))
+        write(ASSETS / f"stack-{name}.svg", stack_svg(theme))
+        write(ASSETS / f"stats-{name}.svg", stats_svg(theme, data))
 
 
 if __name__ == "__main__":

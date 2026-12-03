@@ -27,9 +27,9 @@ jobs:
           python-version: "3.12"
 
       - name: Install font tools
-        run: pip install fonttools==4.60.1 brotli
+        run: pip install fonttools==4.60.1 uharfbuzz==0.57.0
 
-      - name: Rebuild images and recent list
+      - name: Rebuild images
         run: python scripts/build.py
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
