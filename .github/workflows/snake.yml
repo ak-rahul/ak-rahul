@@ -22,8 +22,10 @@ jobs:
         uses: Platane/snk/svg-only@v3
         with:
           github_user_name: ${{ github.repository_owner }}
-          outputs: dist/snake.svg?palette=github-dark
-
+          # Contributions as a sequential red ramp, matching scripts/build.py.
+          outputs: |
+            dist/snake.svg?color_snake=#0e0e0e&color_dots=#ebebe8,#f7b3bf,#ef6a82,#e4002b,#8f001b
+            dist/snake-dark.svg?color_snake=#f0f0ee&color_dots=#161b22,#5c1420,#9a1229,#d6062e,#ff4057
 
       - name: push snake.svg to the output branch
         uses: crazy-max/ghaction-github-pages@v3.1.0
