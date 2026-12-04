@@ -146,14 +146,18 @@ def wrap(s: str, face: Face, size: float, width: float) -> list[str]:
 STILL = "@media (prefers-reduced-motion:reduce){*{animation:none!important}.moving{display:none}}"
 
 
-def svg(width: int, height: int, label: str, body: str, css: str = "") -> str:
+def svg(width: int, height: int, label: str, body: str, css: str = "", shown: float = 0) -> str:
+    """`shown`: the width to show the image at, if not its own (README images
+    shrink to fit the column but never grow, so this lets one fill a column
+    up to that wide)."""
     if css or "animat" in body:
         css += STILL
     used = sorted(set(re.findall(r'href="#([dt])(\d+)"', body)), key=lambda kv: (kv[0], int(kv[1])))
     defs = "".join(f'<path id="{key}{gid}" d="{FACES[key].outline(int(gid))}"/>' for key, gid in used)
     style = f"<style>{css}</style>" if css else ""
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" width="{width}" height="{height}" '
+        f'<svg xmlns="http://www.w3.org/2000/svg" width="{shown or width:.0f}" '
+        f'height="{(shown or width) / width * height:.0f}" '
         f'viewBox="0 0 {width} {height}" role="img" aria-label="{escape(label)}">'
         f"{style}<defs>{defs}</defs>{body}</svg>\n"
     )
@@ -907,11 +911,29 @@ PROJECTS = [
 ]
 
 
+# Card sizes. Cards sit two to a row wherever the README column has room,
+# sized so a pair always fits it; on narrow columns one to a row, filling it.
+# (suffix, width, column width it is shown at when one to a row)
+CARD_SIZES = (("", 414, 0), ("-394", 394, 0), ("-368", 368, 0), ("-340", 340, 0), ("-310", 310, 0),
+              ("-284", 284, 0), ("-480", 480, 577), ("-narrow", NARROW, 449))
+
+
 def project_svg(t: dict, index: int, name: str, about: str, art, repo: dict | None,
-                width: int = WIDE) -> str:
-    """A card, one to a row. Wide: name and description on the left, the
-    drawing on the right. Narrower: the drawing on top, the words beneath."""
-    body = [f'<rect width="{width}" height="1.5" fill="{t["ink"]}"/>',
+                width: int = 414, shown: int = 0) -> str:
+    """A card: number, facts, drawing, name, description. In a pair (no
+    `shown`) the card keeps an 8px gutter on the side facing the other one;
+    every card of a size is the same height, so a row lines up."""
+    pair = not shown
+    inner = width - 8 if pair else width
+    x = 8 if pair and index % 2 == 0 else 0
+    small = inner < 340
+    art_h = 112 if small else 134
+    name_y = art_h + 82
+    size, lead = ((13, 19) if small else (14, 20)) if pair else (15, 21)
+    fit = lambda n: min(20 if small else 24, (20 if small else 24) * inner / DISPLAY.width(n, 24 if not small else 20))
+    lines_of = lambda about: wrap(about, TEXT, size, inner)[:3]
+    most = max(len(lines_of(a)) for _, a, _ in PROJECTS)
+    body = [f'<g transform="translate({x} 0)">', f'<rect width="{inner}" height="1.5" fill="{t["ink"]}"/>',
             text(0, 22, f"{index:02d}", DISPLAY, 13, t["ink"], tabular=True)]
     if repo:
         facts = [repo["language"]] if repo.get("language") else []
@@ -919,26 +941,15 @@ def project_svg(t: dict, index: int, name: str, about: str, art, repo: dict | No
         if stars:
             facts.append(f"{stars} star" + ("" if stars == 1 else "s"))
         if facts:
-            body.append(text(width, 22, " · ".join(facts), TEXT, 12.5, t["quiet"], anchor="end"))
-    if width >= WIDE:
-        words, art_x = 330, 400
-        size = min(28.0, 28 * words / DISPLAY.width(name, 28))
-        body.append(text(-1, 76, name, DISPLAY, size, t["ink"]))
-        lines = wrap(about, TEXT, 15, words)[:4]
-        for i, line in enumerate(lines):
-            body.append(text(0, 106 + i * 22, line, TEXT, 15, t["quiet"]))
-        body.append(art(t, art_x, 48, width - art_x, 150, index - 1))
-        height = 226
-    else:
-        art_h = 134 if width < MID else 160
-        body.append(art(t, 0, 42, width, art_h, index - 1))
-        name_y = 82 + art_h
-        body.append(text(-1, name_y, name, DISPLAY, 24, t["ink"]))
-        lines = wrap(about, TEXT, 15, width)[:3]
-        for i, line in enumerate(lines):
-            body.append(text(0, name_y + 26 + i * 21, line, TEXT, 15, t["quiet"]))
-        height = name_y + 26 + (len(lines) - 1) * 21 + 22
-    return svg(width, height, f"{name}: {about}", "".join(body))
+            body.append(text(inner, 22, " · ".join(facts), TEXT, 12.5, t["quiet"], anchor="end"))
+    body.append(art(t, 0, 42, inner, art_h, index - 1))
+    body.append(text(-1, name_y, name, DISPLAY, fit(name), t["ink"]))
+    lines = lines_of(about)
+    for i, line in enumerate(lines):
+        body.append(text(0, name_y + 26 + i * lead, line, TEXT, size, t["quiet"]))
+    body.append("</g>")
+    height = name_y + 26 + ((most if pair else len(lines)) - 1) * lead + 32
+    return svg(width, height, f"{name}: {about}", "".join(body), shown=shown)
 
 
 # --------------------------------------------------------------------- output
@@ -957,9 +968,11 @@ def main() -> None:
         for width, size in SIZES:
             write(ASSETS / f"header{size}-{name}.svg", header_svg(theme, data, width))
             write(ASSETS / f"section-work{size}-{name}.svg", work_title_svg(theme, width))
-            for i, (repo, about, art) in enumerate(PROJECTS):
-                card = project_svg(theme, i + 1, repo, about, art, by_name.get(repo.lower()), width)
+        for i, (repo, about, art) in enumerate(PROJECTS):
+            for size, width, shown in CARD_SIZES:
+                card = project_svg(theme, i + 1, repo, about, art, by_name.get(repo.lower()), width, shown)
                 write(ASSETS / f"project-{repo.lower()}{size}-{name}.svg", card)
+        for width, size in SIZES:
             write(ASSETS / f"activity{size}-{name}.svg", activity_svg(theme, data, width))
             write(ASSETS / f"stack{size}-{name}.svg", stack_svg(theme, width))
             write(ASSETS / f"stats{size}-{name}.svg", stats_svg(theme, data, width))
