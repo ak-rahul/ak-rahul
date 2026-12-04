@@ -1,15 +1,8 @@
 name: Build README
 
 on:
-  schedule: # daily; only commits when something changed
+  schedule: # once a day at 03:17 UTC (08:47 IST); only commits when something changed
     - cron: "17 3 * * *"
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-    paths:
-      - scripts/**
-      - .github/workflows/build.yml
 
 permissions:
   contents: write
