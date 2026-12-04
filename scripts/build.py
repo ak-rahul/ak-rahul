@@ -18,8 +18,9 @@ fonts, so outlines are the only way the type looks the same everywhere.
 Data comes from the GitHub API. Set GITHUB_TOKEN to avoid the 60
 requests/hour unauthenticated limit (the workflow does). PROFILE_TOKEN, a
 personal access token with read access to my repositories, takes its place
-when set: then commits, merged pull requests, repositories and the
-contribution calendar include private repositories too; if GitHub refuses it
+when set: then commits, merged pull requests and the contribution calendar
+include private work too (repositories are always counted public ones only,
+everywhere); if GitHub refuses it
 (expired, revoked) the build warns and goes on with public data. For local
 work, `--data FILE` reads the API data from FILE, or fetches and saves it there.
 Images only change when the data does, so daily runs make no noise commits.
@@ -339,18 +340,17 @@ def fetch(last: dict) -> dict:
         else:
             raise SystemExit(f"{', '.join(keys)}: {problem}, and no earlier data to fall back on")
 
-    mine: list = []
+    public: list = []
 
     def account() -> dict:
         user = api(f"/users/{USER}")
-        repos = pages(f"/users/{USER}/repos?type=owner")
-        # every repository I own, private ones included if the token reaches them
-        mine[:] = pages("/user/repos?affiliation=owner&visibility=all") if private() else repos
+        repos = pages(f"/users/{USER}/repos?type=owner")  # public ones only, whatever the token
+        public[:] = repos
         keep = ("name", "html_url", "description", "language", "created_at", "pushed_at", "stargazers_count")
         return {
-            # public repositories I made, archived ones too, as the yearly count has them
+            # every public repository, forks and archived ones too: the number GitHub shows
             "user": {"followers": user["followers"], "created_at": user["created_at"],
-                     "public_repos": sum(not r["fork"] for r in repos)},
+                     "public_repos": user["public_repos"]},
             "repos": [{key: r[key] for key in keep} for r in repos if not r["fork"] and not r["archived"]],
             "_own": [r for r in repos if not r["fork"] and not r["archived"]],
         }
@@ -373,9 +373,9 @@ def fetch(last: dict) -> dict:
     part(("languages",), languages, lambda v: sum(v["languages"].values()) > 0)
 
     def counts() -> dict:
-        if not mine:
+        if not public:
             raise RuntimeError("no repository list")
-        return {"history": history(int(data["user"]["created_at"][:4]), [r for r in mine if not r["fork"]]),
+        return {"history": history(int(data["user"]["created_at"][:4]), public),
                 "private": private()}
 
     def believable(value: dict) -> bool:
@@ -1036,7 +1036,7 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
     this_year = date.today().year
     metrics = [(key, label) for key, label in (
         ("commits", "commits"), ("merged_prs", "pull requests merged"),
-        ("repositories", "repositories" if private else "public repositories")) if history.get(key)]
+        ("repositories", "public repositories")) if history.get(key)]
     said = []
     if metrics:
         started = [int(y) for key, _ in metrics for y, n in history[key].items() if n]
@@ -1044,7 +1044,7 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
         row_top = height + 6
         middle = MID <= width < WIDE
         body.append(f'<rect y="{row_top:.0f}" width="{width}" height="1" fill="{t["rule"]}"/>')
-        note = "All time, year by year" + (", private repositories included" if private else "")
+        note = "All time, year by year" + (", private commits and PRs included" if private else "")
         body.append(text(width / 2 if middle else 0, row_top + 30, note, TEXT, 13, t["quiet"],
                          anchor="middle" if middle else "start"))
         col = width / len(metrics)
@@ -1534,8 +1534,8 @@ def summary(data: dict, updated: int, made: int) -> str:
         ("🔥", "Current streak / longest", f"{s['now'][0]} / {s['best'][0]} days"),
         ("📝", "Commits, all time", total("commits")),
         ("🔀", "Pull requests merged, all time", total("merged_prs")),
-        ("📦", "Repositories, all time", total("repositories")),
-        ("🔒", "Private repositories counted", "yes" if data.get("private") else "no"),
+        ("📦", "Public repositories, all time", total("repositories")),
+        ("🔒", "Private commits and pull requests counted", "yes" if data.get("private") else "no"),
         ("🖼️", "Images redrawn", f"{updated} of {made}"),
     ]
     lines = ["## 🎨 Profile README", "", "| | | |", "|---|---|---:|"]
