@@ -29,6 +29,7 @@ import random
 import re
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from datetime import date, datetime, timedelta, timezone
 from html import escape
@@ -46,9 +47,12 @@ FONTS = ASSETS / "fonts"
 ACTIVITY_COUNT = 8
 # Repos left out of the activity timeline.
 HIDDEN = {"lecture-gpt"}
-# Notebook outputs and markup inflate byte counts without saying much about
-# what someone writes, so they are left out of the language breakdown.
-IGNORED_LANGUAGES = {"Jupyter Notebook", "HTML", "CSS", "SCSS", "Batchfile", "Procfile"}
+# Markup and glue say little about what someone writes, so they are left out
+# of the language breakdown. Notebooks count, but only the code in their code
+# cells: GitHub's own figure is the whole file, saved plots and all.
+IGNORED_LANGUAGES = {"HTML", "CSS", "SCSS", "Batchfile", "Procfile"}
+NOTEBOOK = "Jupyter Notebook"
+SHORT_NAMES = {NOTEBOOK: "Jupyter"}  # the stats image has a narrow label column
 
 # Swiss-timetable palette: black, white, one signal red. Backgrounds stay
 # transparent so the images sit directly on GitHub's own page colour; `page`
@@ -213,7 +217,9 @@ def fetch() -> dict:
     languages: dict[str, int] = {}
     for repo in own:
         for name, size in api(f"/repos/{USER}/{repo['name']}/languages").items():
-            if name not in IGNORED_LANGUAGES:
+            if name == NOTEBOOK:
+                size = notebook_code(repo)
+            if name not in IGNORED_LANGUAGES and size:
                 languages[name] = languages.get(name, 0) + size
 
     keep = ("name", "html_url", "description", "language", "created_at", "pushed_at", "stargazers_count")
@@ -225,6 +231,29 @@ def fetch() -> dict:
         "commits": {r["name"]: commit_days(r["name"], since) for r in recent(own)},
         "calendar": calendar(),
     }
+
+
+def notebook_code(repo: dict) -> int:
+    """Bytes of code in a repository's notebooks: code cells only, without the
+    outputs (plots, tables, logs) and JSON that make up most of each file."""
+    branch = repo["default_branch"]
+    tree = api(f"/repos/{USER}/{repo['name']}/git/trees/{urllib.parse.quote(branch)}?recursive=1")
+    size = 0
+    for item in tree.get("tree", []):
+        if item["type"] != "blob" or not item["path"].endswith(".ipynb"):
+            continue
+        url = (f"https://raw.githubusercontent.com/{USER}/{repo['name']}/"
+               f"{urllib.parse.quote(branch)}/{urllib.parse.quote(item['path'])}")
+        try:
+            with urllib.request.urlopen(url, timeout=30) as response:
+                notebook = json.load(response)
+        except (urllib.error.URLError, ValueError):
+            continue  # unreadable or not valid JSON: count nothing rather than guess
+        for cell in notebook.get("cells", []):
+            if cell.get("cell_type") == "code":
+                source = cell.get("source", "")
+                size += len(("".join(source) if isinstance(source, list) else source).encode())
+    return size
 
 
 def calendar() -> dict[str, int]:
@@ -550,7 +579,8 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
         body.append(text(x, y + 26, label, TEXT, 14, t["quiet"]))
 
     total = sum(data["languages"].values()) or 1
-    ranked = sorted(data["languages"].items(), key=lambda kv: kv[1], reverse=True)
+    ranked = sorted(((SHORT_NAMES.get(name, name), size) for name, size in data["languages"].items()),
+                    key=lambda kv: kv[1], reverse=True)
     rows = ranked[:5]
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
