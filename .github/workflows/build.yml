@@ -1,4 +1,5 @@
-name: Build README
+name: 🎨 Build README
+run-name: ${{ github.event_name == 'schedule' && '🌅 Daily rebuild' || format('🖐️ Rebuild by hand, by {0}', github.actor) }}
 
 on:
   schedule: # once a day at 03:17 UTC (08:47 IST); only commits when something changed
@@ -14,33 +15,36 @@ concurrency: # one build at a time; a second waits rather than racing the first'
 
 jobs:
   build:
+    name: 🖼️ Draw the profile images
     runs-on: ubuntu-latest
     timeout-minutes: 10 # waiting out a rate limit can take a few minutes
 
     steps:
-      - uses: actions/checkout@v4
+      - name: 📥 Check out
+        uses: actions/checkout@v4
 
-      - uses: actions/setup-python@v5
+      - name: 🐍 Set up Python
+        uses: actions/setup-python@v5
         with:
           python-version: "3.12"
 
-      - name: Install font tools
+      - name: 🔤 Install font tools
         run: pip install fonttools==4.60.1 uharfbuzz==0.57.0
 
-      - name: Rebuild images
+      - name: 🎨 Fetch GitHub data and redraw
         run: python scripts/build.py
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # optional: a read-only personal token, so private repositories count too
           PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}
 
-      - name: Commit if anything changed
+      - name: 🚀 Commit and push, if anything changed
         run: |
           git config user.name "github-actions[bot]"
           git config user.email "41898900+github-actions[bot]@users.noreply.github.com"
           git add README.md assets
           git diff --cached --quiet && exit 0
-          git commit -m "chore: rebuild profile README"
+          git commit -m "chore: 🤖 rebuild profile README"
           # if I pushed while this ran, put the rebuild on top of mine and try again;
           # if mine touched the same images, mine stand, and tomorrow's run rebuilds them
           for attempt in 1 2 3; do

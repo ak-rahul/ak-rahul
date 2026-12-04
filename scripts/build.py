@@ -254,7 +254,11 @@ def private() -> bool:
     return bool(value) and value not in REFUSED
 
 
+WARNINGS: list[str] = []
+
+
 def warn(message: str) -> None:
+    WARNINGS.append(message)
     print(f"warning: {message}", file=sys.stderr)
     if os.environ.get("GITHUB_ACTIONS"):  # shown on the run's summary page too
         print(f"::warning::{message}")
@@ -1521,21 +1525,47 @@ def check(images: dict[Path, str]) -> None:
         raise SystemExit(f"the README asks for images that are not made: {', '.join(sorted(wanted - made))}")
 
 
-def write(path: Path, content: str) -> None:
+def summary(data: dict, updated: int, made: int) -> str:
+    """The run's report, for its page in the Actions tab."""
+    s, history = streaks(year_of_days(data)), data.get("history") or {}
+    total = lambda key: f"{sum(history[key].values()):,}" if history.get(key) else "–"
+    rows = [
+        ("📅", "Contributions, last twelve months", f"{s['total']:,}"),
+        ("🔥", "Current streak / longest", f"{s['now'][0]} / {s['best'][0]} days"),
+        ("📝", "Commits, all time", total("commits")),
+        ("🔀", "Pull requests merged, all time", total("merged_prs")),
+        ("📦", "Repositories, all time", total("repositories")),
+        ("🔒", "Private repositories counted", "yes" if data.get("private") else "no"),
+        ("🖼️", "Images redrawn", f"{updated} of {made}"),
+    ]
+    lines = ["## 🎨 Profile README", "", "| | | |", "|---|---|---:|"]
+    lines += [f"| {icon} | {label} | {value} |" for icon, label, value in rows]
+    if WARNINGS:
+        lines += ["", "### ⚠️ Kept from the last good build", ""] + [f"- {w}" for w in WARNINGS]
+    else:
+        lines += ["", "✅ All data fresh from GitHub."]
+    return "\n".join(lines) + "\n"
+
+
+def write(path: Path, content: str) -> bool:
     if not path.exists() or path.read_text(encoding="utf-8") != content:
         partial = path.with_suffix(path.suffix + ".partial")  # so a file is never left half written
         partial.write_text(content, encoding="utf-8", newline="\n")
         partial.replace(path)
         print(f"updated {path.relative_to(ROOT)}")
+        return True
+    return False
 
 
 def main() -> None:
     data = load_data(sys.argv[1:])
     images = render(data)
     check(images)
-    for path, content in images.items():
-        write(path, content)
+    updated = sum(write(path, content) for path, content in images.items())
     write(CACHE, json.dumps(data, indent=1, sort_keys=True) + "\n")
+    if os.environ.get("GITHUB_STEP_SUMMARY"):
+        with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as report:
+            report.write(summary(data, updated, len(images)))
 
 
 if __name__ == "__main__":
