@@ -4,7 +4,7 @@ each at three widths (860, -mid 540 and -narrow 360; see SIZES).
   header-*.svg          name, roles, and my contributions, a square a day, with a snake through them
   section-work-*.svg    title over the project cards
   section-links-*.svg   title over the link tiles
-  link-<name>-*.svg     one tile per link: portfolio, LinkedIn, Hugging Face, email
+  link-<name>-*.svg     one tile per link: portfolio, LinkedIn, Hugging Face, Kaggle, email
   project-<repo>-*.svg  one card per featured project, each with its own drawing
   streaks-*.svg         the last year by month, longest and current streak, and
                         commits, merged pull requests and repositories year by year
@@ -409,6 +409,27 @@ def fetch(last: dict) -> dict:
         return abs((date.today() - end).days) <= 2 and not quiet
 
     part(("calendar",), contributions, recent)
+
+    def longest() -> dict:
+        joined = date.fromisoformat(data["user"]["created_at"][:10])
+        days = every_day(joined)
+        days.update(data["calendar"])
+        missing = (date.today() - joined).days + 1 - len(days)
+        if missing > 7:
+            raise RuntimeError(f"{missing} days missing since {joined}")
+        n, start, end = streaks({date.fromisoformat(d): v for d, v in days.items()})["best"]
+        return {"best_streak": {"days": n, "from": start and start.isoformat(),
+                                "to": end and end.isoformat(), "since": joined.isoformat()}}
+
+    def kept(value: dict) -> bool:
+        """A record can only grow, short of a repository deleted: half of
+        the last one is a page that came back half empty."""
+        return value["best_streak"]["days"] >= (last.get("best_streak") or {}).get("days", 0) / 2
+
+    try:
+        part(("best_streak",), longest, kept)
+    except SystemExit as error:  # nothing to fall back on: not worth stopping the build for
+        warn(f"{error}; the longest streak shown is the last year's")
     return data
 
 
@@ -469,8 +490,36 @@ def calendar() -> dict[str, int]:
     return {d["date"]: d["contributionCount"] for w in weeks for d in w["contributionDays"]}
 
 
-def scraped_calendar() -> dict[str, int]:
-    page = get(f"https://github.com/users/{USER}/contributions", api=False,
+def every_day(joined: date) -> dict[str, int]:
+    """Contributions per day since I joined GitHub, a calendar year at a time
+    (the most GraphQL gives at once): for the longest streak ever, which can
+    lie further back than the last year's calendar."""
+    today = date.today()
+    years = range(joined.year, today.year + 1)
+    found: dict[str, int] = {}
+    if token():
+        try:
+            fields = " ".join(
+                f'y{y}:contributionsCollection(from:"{y}-01-01T00:00:00Z",to:"{min(date(y, 12, 31), today)}T23:59:59Z")'
+                "{contributionCalendar{weeks{contributionDays{date contributionCount}}}}" for y in years)
+            answer = get("https://api.github.com/graphql",
+                         {"query": f'query($login:String!){{user(login:$login){{{fields}}}}}', "variables": {"login": USER}})
+            if answer.get("errors") or not (answer.get("data") or {}).get("user"):
+                raise RuntimeError(str(answer.get("errors") or "no user in the answer")[:200])
+            for year in answer["data"]["user"].values():
+                found.update({d["date"]: d["contributionCount"]
+                              for w in year["contributionCalendar"]["weeks"] for d in w["contributionDays"]})
+        except Exception as error:
+            warn(f"all-time calendar from GraphQL: {type(error).__name__}: {error}; reading the public pages")
+            found = {}
+    if not found:
+        for y in years:
+            found.update(scraped_calendar(f"?from={y}-01-01&to={min(date(y, 12, 31), today)}"))
+    return {d: n for d, n in found.items() if joined.isoformat() <= d <= today.isoformat()}
+
+
+def scraped_calendar(span: str = "") -> dict[str, int]:
+    page = get(f"https://github.com/users/{USER}/contributions{span}", api=False,
                read=lambda response: response.read().decode("utf-8"))
     dates = dict(re.findall(r'data-date="(\d{4}-\d\d-\d\d)" id="([\w-]+)"', page))
     dates = {cell: day for day, cell in dates.items()}
@@ -872,6 +921,16 @@ def streaks(days: dict[date, int]) -> dict:
             "last": max(active) if active else None}
 
 
+def record(data: dict, s: dict) -> tuple:
+    """The longest streak since I joined: from the all-time count, unless the
+    last year's calendar holds one as long (it is newer, and it is today's
+    data while the all-time count may be the last good build's)."""
+    ever = data.get("best_streak") or {}
+    if ever.get("days", 0) > s["best"][0]:
+        return ever["days"], date.fromisoformat(ever["from"]), date.fromisoformat(ever["to"])
+    return s["best"]
+
+
 def day_month(d: date, year: bool = False) -> str:
     return f"{d.day} {d:%b}" + (f" {d.year}" if year else "")
 
@@ -979,12 +1038,12 @@ def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
 
 
 def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
-    """Three dials for the last twelve months (contributions month by month,
-    the longest streak and the current one, a mark per day), then commits,
+    """Three dials: contributions over the last twelve months, month by month;
+    the longest streak since I joined; the current one (a mark per day). Then commits,
     merged pull requests and repositories, all time and year by year."""
     days = year_of_days(data)
     s, months = streaks(days), last_months(days)
-    best, best_from, best_to = s["best"]
+    best, best_from, best_to = record(data, s)
     now, now_from = s["now"]
     plural = lambda n: "day" if n == 1 else "days"
     busiest, most = max(months, key=lambda kv: kv[1])
@@ -997,11 +1056,12 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
     figures = [
         ("Contributions", f"{s['total']:,}", "",
          ["in the last year", f"active on {s['active']} days"] + ([f"busiest in {busiest:%B}"] if most else [])),
-        ("Longest streak", str(best), plural(best), [date_range(best_from, best_to)] if best else ["none yet"]),
+        ("Longest streak", str(best), plural(best),
+         [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
         ("Current streak", str(now), plural(now), current),
     ]
     deepest = max(len(lines) for *_, lines in figures)
-    body = section(t, "Streaks", "Over the last twelve months", width)
+    body = section(t, "Streaks", "The last twelve months, and my longest ever", width)
     top = 104
     if width >= WIDE:  # three across: dial, then words to its right
         r, sw, col = 54, 9, width / 3
@@ -1092,7 +1152,7 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
         height = base + 15 + 22
     label = (f"Over the last twelve months: {s['total']:,} contributions, active on {s['active']} days"
              + (f", busiest in {busiest:%B}" if most else "")
-             + f". Longest streak: {best} {plural(best)}" + (f", {date_range(best_from, best_to)}" if best else "")
+             + f". Longest streak since joining GitHub: {best} {plural(best)}" + (f", {date_range(best_from, best_to)}" if best else "")
              + f". Current streak: {now} {plural(now)}" + (f", since {day_month(now_from, True)}" if now else "")
              + "." + (" All time: " + "; ".join(said) + "." if said else ""))
     return svg(width, round(height), label, "".join(body), APPEAR)
@@ -1143,19 +1203,27 @@ def work_title_svg(t: dict, width: int = WIDE) -> str:
 # --------------------------------------------------------------------- links
 
 
-LINKS = (  # label, what follows it, address, drawing
+LINKS = (  # label, the handle under it, address, drawing
     ("Portfolio", "ak-rahul.vercel.app", "https://ak-rahul.vercel.app", "globe"),
-    ("LinkedIn", "linkedin.com/in/ak-rahul", "https://www.linkedin.com/in/ak-rahul", "linkedin"),
-    ("Hugging Face", "huggingface.co/AK-Rahul", "https://huggingface.co/AK-Rahul", "huggingface"),
+    ("LinkedIn", "in/ak-rahul", "https://www.linkedin.com/in/ak-rahul", "linkedin"),
+    ("Hugging Face", "AK-Rahul", "https://huggingface.co/AK-Rahul", "huggingface"),
+    ("Kaggle", "trexxxx", "https://www.kaggle.com/trexxxx", "kaggle"),
     ("Email", "akrahul@pg.cusat.ac.in", "mailto:akrahul@pg.cusat.ac.in", "mail"),
 )
 LOGOS = {  # the brands' marks, from Simple Icons (CC0, simpleicons.org), on a 24-unit square
+    # Kaggle's "k", from Simple Icons 5.0.0: later versions have only the wordmark
+    "kaggle": "M18.825 23.859c-.022.092-.117.141-.281.141h-3.139c-.187 0-.351-.082-.492-.248l-5.178-6.589-1.448 1.374v5.111c0 .235-.117.352-.351.352H5.505c-.236 0-.354-.117-.354-.352V.353c0-.233.118-.353.354-.353h2.431c.234 0 .351.12.351.353v14.343l6.203-6.272c.165-.165.33-.246.495-.246h3.239c.144 0 .236.06.285.18.046.149.034.255-.036.315l-6.555 6.344 6.836 8.507c.095.104.117.208.07.358",
     "linkedin": "M20.447 20.452h-3.554v-5.569c0-1.328-.027-3.037-1.852-3.037-1.853 0-2.136 1.445-2.136 2.939v5.667H9.351V9h3.414v1.561h.046c.477-.9 1.637-1.85 3.37-1.85 3.601 0 4.267 2.37 4.267 5.455v6.286zM5.337 7.433c-1.144 0-2.063-.926-2.063-2.065 0-1.138.92-2.063 2.063-2.063 1.14 0 2.064.925 2.064 2.063 0 1.139-.925 2.065-2.064 2.065zm1.782 13.019H3.555V9h3.564v11.452zM22.225 0H1.771C.792 0 0 .774 0 1.729v20.542C0 23.227.792 24 1.771 24h20.451C23.2 24 24 23.227 24 22.271V1.729C24 .774 23.2 0 22.222 0h.003z",
     "huggingface": "M1.4446 11.5059c0 1.1021.1673 2.1585.4847 3.1563-.0378-.0028-.0691-.0058-.1058-.0058-.4209 0-.8015.16-1.0704.4512-.3454.3737-.4984.8335-.4316 1.293a1.576 1.576 0 0 0 .2148.5978c-.2319.1864-.4018.4456-.4844.7578-.0646.2448-.131.7543.2149 1.2794a1.4552 1.4552 0 0 0-.0625.1055c-.208.3923-.2207.8372-.0371 1.25.2783.6258.9696 1.1175 2.3126 1.6467.8356.3292 1.5988.5411 1.6056.543 1.1046.2847 2.104.4277 2.969.4277 1.4173 0 2.4754-.3849 3.1525-1.1446 1.538.2651 2.791.1403 3.592.006.6773.7555 1.7332 1.1387 3.1467 1.1387.8649 0 1.8643-.143 2.969-.4278.0068-.0019.77-.2138 1.6056-.543 1.343-.5292 2.0343-1.0208 2.3126-1.6466.1836-.4129.171-.8577-.037-1.25a1.4685 1.4685 0 0 0-.0626-.1056c.346-.525.2795-1.0346.2149-1.2793-.0826-.3122-.2525-.5714-.4844-.7579.11-.1816.1831-.3788.2148-.5977.0669-.4595-.0862-.9193-.4316-1.293-.2688-.2913-.6495-.4513-1.0704-.4513-.0209 0-.0376.0008-.0588.0018.3162-.9966.4846-2.0518.4846-3.1523 0-5.807-4.7362-10.5144-10.5789-10.5144-5.8426 0-10.5788 4.7073-10.5788 10.5144Zm10.5788-9.4831c5.2727 0 9.5476 4.246 9.5476 9.483a9.4201 9.4201 0 0 1-.2696 2.2365c-.0039-.0047-.0079-.011-.0117-.0156-.274-.3255-.6679-.5059-1.1075-.5059-.352 0-.714.1155-1.0763.3438-.2403.1517-.5058.422-.7793.7598-.2534-.3492-.608-.5832-1.0137-.6465a1.5174 1.5174 0 0 0-.2344-.0176c-.9263 0-1.4828.7993-1.6935 1.5177-.1046.2426-.6065 1.3482-1.3614 2.0978-1.1681 1.1601-1.4458 2.3534-.8396 3.6382-.843.1029-1.5836.0927-2.365-.006.5906-1.212.3626-2.4388-.8426-3.6322-.755-.7496-1.2568-1.8552-1.3614-2.0978-.2107-.7184-.7673-1.5177-1.6935-1.5177-.078 0-.1568.0054-.2344.0176-.4057.0633-.7604.2973-1.0137.6465-.2735-.3379-.539-.6081-.7794-.7598-.3622-.2283-.7243-.3438-1.0762-.3438-.4266 0-.8094.171-1.0821.4786a9.4208 9.4208 0 0 1-.2598-2.1936c0-5.237 4.2749-9.483 9.5475-9.483zM8.6443 7.0036c-.4838.0043-.9503.2667-1.1934.7227-.3536.6633-.1006 1.4873.5645 1.84.351.1862.4883-.5261.836-.6485.3107-.1095.841.399 1.0078.086.3536-.6634.1025-1.4874-.5625-1.84a1.3659 1.3659 0 0 0-.6524-.1602Zm6.8403 0c-.2199-.002-.4426.05-.6504.1602-.665.3526-.9181 1.1766-.5645 1.84.1669.313.6971-.1955 1.0079-.086.3476.1224.4867.8347.838.6485.6649-.3527.916-1.1767.5624-1.84-.243-.456-.7096-.7184-1.1934-.7227Zm-9.7565 1.418a.8768.8768 0 0 0-.877.877c0 .4846.3925.877.877.877a.8768.8768 0 0 0 .877-.877.8768.8768 0 0 0-.877-.877zm12.6434 0c-.4845 0-.879.3925-.879.877 0 .4846.3945.877.879.877a.8768.8768 0 0 0 .877-.877.8768.8768 0 0 0-.877-.877zM8.7927 11.459c-.179-.003-.2793.1107-.2793.416 0 .8097.3874 2.125 1.4279 2.924.207-.7123 1.3453-1.2832 1.5079-1.2012.2315.1167.2191.4417.6074.7266.3884-.285.374-.6098.6056-.7266.1627-.082 1.3009.4889 1.5079 1.2012 1.0404-.799 1.4278-2.1144 1.4278-2.924 0-1.2212-1.583.6402-3.5413.6485-1.4686-.0061-2.7266-1.0558-3.2639-1.0645zM4.312 14.4768c.5792.365 1.6964 2.2751 2.1056 3.0177.1371.2488.371.3536.582.3536.4188 0 .7465-.4138.0391-.9395-1.0636-.791-.6914-2.0846-.1836-2.1642a.4302.4302 0 0 1 .0664-.004c.4616 0 .666.7892.666.7892s.5959 1.4898 1.6213 2.508c.942.9356 1.062 1.703.4961 2.6661-.0164-.004-.0159.0236-.1484.2149-.1853.2673-.4322.4688-.7188.6152-.5062.2269-1.1397.2696-1.7833.2696-1.037 0-2.1017-.1824-2.6975-.336-.0293-.0075-3.6505-.9567-3.1916-1.8224.0771-.1454.2033-.2031.3633-.2031.6463 0 1.823.9551 2.3283.9551.113 0 .196-.0865.2285-.2031.2249-.8045-3.2787-1.0522-2.9846-2.1642.0519-.1967.193-.2757.3907-.2754.854 0 2.7704 1.4923 3.172 1.4923.0307 0 .0525-.0085.0645-.0274.2012-.3227.1096-.5865-1.3087-1.4395-1.4182-.8533-2.4315-1.329-1.8653-1.9416.0651-.0707.1574-.1015.2695-.1015.8611.0002 2.8948 1.84 2.8948 1.84s.5487.5683.8809.5683c.0762 0 .1416-.0315.1855-.1054.2355-.3946-2.1858-2.2183-2.3224-2.971-.0926-.51.0641-.7676.3555-.7676-.0006.008.1701-.0285.4942.1759zm16.2257.5918c-.1366.7526-2.5579 2.5764-2.3224 2.9709.044.074.1092.1055.1855.1055.3321 0 .881-.5684.881-.5684s2.0336-1.8397 2.8947-1.84c.1121 0 .2044.0308.2695.1016.5662.6125-.447 1.0882-1.8653 1.9415-1.4183.853-1.51 1.1168-1.3087 1.4396.012.0188.0337.0273.0644.0273.4016 0 2.3181-1.4923 3.1721-1.4923.1977-.0002.3388.0787.3907.2754.294 1.112-3.2095 1.3597-2.9846 2.1642.0325.1166.1156.2032.2285.2032.5054 0 1.682-.9552 2.3283-.9552.16 0 .2862.0577.3633.2032.459.8656-3.1623 1.8149-3.1916 1.8224-.5958.1535-1.6605.336-2.6975.336-.6351 0-1.261-.0409-1.7638-.2599-.2949-.1472-.5488-.3516-.7383-.625-.0411-.0682-.1026-.1476-.1426-.205-.5726-.9679-.455-1.7371.4903-2.676 1.0254-1.0182 1.6212-2.508 1.6212-2.508s.2044-.7891.666-.7891a.4318.4318 0 0 1 .0665.0039c.5078.0796.88 1.3732-.1836 2.1642-.7074.5257-.3797.9395.039.9395.211 0 .445-.1047.5821-.3535.4092-.7426 1.5264-2.6527 2.1056-3.0178.5588-.3524.99-.1816.8497.5918z",
 }
-# Each tile is its own image, shown at 49% of the column so they sit two by
-# two at every width; these are the designs for each of the README's widths.
-LINK_SIZES = ((WIDE, "", 414, 96), (MID, "-mid", 300, 82), (NARROW, "-narrow", 180, 56))
+# The links sit in one row at every width: contact details are worth a glance,
+# not a screenful. Each tile is its own image (so each is its own link), set
+# side by side with no space between them in the README; every tile but the
+# last carries the gap to the next on its right. The gap is a twelfth of a
+# tile at every width, so one set of widths in the README fits all three
+# designs: 13/64 of the column (20.3%) for a tile with its gap, 12/64 (18.7%)
+# for the last. (suffix, tile width, gap, height, layout)
+LINK_SIZES = (("", 156, 13, 58, "row"), ("-mid", 108, 9, 70, "stack"), ("-narrow", 72, 6, 50, "stack"))
 
 
 def link_icon(t: dict, kind: str, x: float, cy: float, s: float) -> str:
@@ -1178,33 +1246,41 @@ def link_icon(t: dict, kind: str, x: float, cy: float, s: float) -> str:
             f'{accent}/>')
 
 
-def link_svg(t: dict, index: int, label: str, sub: str, kind: str, width: int, height: int) -> str:
-    """One link: a rule, a drawing, the name and where it goes, and an arrow
-    that slides in on load."""
-    small, wide = width < 240, width >= 400  # the tile widths in LINK_SIZES: 180, 300, 414
-    s, size = (20, 16) if small else (30, 24) if wide else (26, 21)
-    cy = height / 2 + (2 if small else 4)
-    lx = s + (10 if small else 16)
-    arrow = 10 if small else 14
-    room = width - lx - arrow - 14
-    size = min(size, room / max(DISPLAY.width(label, 1), 0.01))
-    body = [f'<rect class="wipe" width="{width}" height="3" fill="{t["ink"]}"/>',
-            link_icon(t, kind, 0, cy, s)]
-    if small:
-        body.append(text(lx, cy + size * 0.36, label, DISPLAY, size, t["ink"]))
+def link_svg(t: dict, index: int, label: str, sub: str, kind: str,
+             width: int, gap: int, height: int, layout: str) -> str:
+    """One link: a rule, the brand's mark, the name, and an arrow that slides
+    in on load. "row": the mark beside the name and handle, for the wide
+    column; "stack": the mark above them, and on the narrowest no handle."""
+    arrow = 9 if layout == "row" else 7
+    if layout == "row":
+        s, cy, lx = 20, height / 2 + 4, 30
+        room = width - lx  # the arrow sits above the name, in the corner under the rule
+        label_at, sub_at, sizes = (lx, cy - 1), (lx, cy + 14), (15, 11)
+        arrow_y = 9
     else:
-        sub_size = min(14 if wide else 12.5, room / max(TEXT.width(sub, 1), 0.01))
-        body.append(text(lx, cy - 3, label, DISPLAY, size, t["ink"]))
-        body.append(text(lx, cy + 19, sub, TEXT, sub_size, t["quiet"]))
-    ax, ay = width - 3, height / 2 - arrow / 2 + (2 if small else 4)
-    body.append(f'<g class="go" fill="none" stroke="{t["red"]}" stroke-width="{2 if small else 2.4}" stroke-linecap="round" stroke-linejoin="round">'
+        s = 18 if width > 90 else 15
+        cy, lx = 10 + s / 2, 0
+        room = width
+        label_at = (0, height - (22 if width > 90 else 9))
+        sub_at = (0, height - 8) if width > 90 else None
+        sizes = (13, 10) if width > 90 else (11, 0)
+        arrow_y = cy - arrow / 2
+    # every name in the row at one size: the longest one sets it
+    size = min(fitted(name, DISPLAY, sizes[0], room) for name, *_ in LINKS)
+    body = [f'<rect class="wipe" width="{width}" height="3" fill="{t["ink"]}"/>',
+            link_icon(t, kind, 0, cy, s),
+            text(*label_at, label, DISPLAY, size, t["ink"])]
+    if sub_at:
+        body.append(text(*sub_at, sub, TEXT, fitted(sub, TEXT, sizes[1], room), t["quiet"]))
+    ax, ay = width - 1, arrow_y
+    body.append(f'<g class="go" fill="none" stroke="{t["red"]}" stroke-width="{2.2 if layout == "row" else 1.9}" stroke-linecap="round" stroke-linejoin="round">'
                 f'<path d="M{ax - arrow:.1f},{ay + arrow:.1f}L{ax:.1f},{ay:.1f}M{ax - arrow * 0.6:.1f},{ay:.1f}H{ax:.1f}V{ay + arrow * 0.6:.1f}"/></g>')
     delay = 0.25 + index * 0.1
     css = (f".wipe{{transform-box:fill-box;transform-origin:0 0;animation:wipe .9s cubic-bezier(.2,.8,.2,1) {delay:.2f}s backwards}}"
            "@keyframes wipe{from{transform:scaleX(0)}}"
            f".go{{animation:go .7s cubic-bezier(.2,.8,.2,1) {delay + 0.35:.2f}s backwards}}"
-           "@keyframes go{from{opacity:0;transform:translate(-8px,8px)}}")
-    return svg(width, height, f"{label}: {sub}", "".join(body), css)
+           "@keyframes go{from{opacity:0;transform:translate(-6px,6px)}}")
+    return svg(width + gap, height, f"{label}: {sub}", "".join(body), css)
 
 
 def links_title_svg(t: dict, width: int = WIDE) -> str:
@@ -1499,8 +1575,10 @@ def render(data: dict) -> dict[Path, str]:
             images[f"stack{size}-{name}"] = stack_svg(theme, width)
             images[f"stats{size}-{name}"] = stats_svg(theme, data, width)
         for i, (label, sub, _, kind) in enumerate(LINKS):
-            for _, size, w, h in LINK_SIZES:
-                images[f"link-{label.lower().replace(' ', '-')}{size}-{name}"] = link_svg(theme, i, label, sub, kind, w, h)
+            for size, w, gap, h, layout in LINK_SIZES:
+                gap = 0 if i == len(LINKS) - 1 else gap
+                images[f"link-{label.lower().replace(' ', '-')}{size}-{name}"] = link_svg(
+                    theme, i, label, sub, kind, w, gap, h, layout)
         for i, (repo, about, art) in enumerate(PROJECTS):
             for size, width, shown in CARD_SIZES:
                 images[f"project-{repo.lower()}{size}-{name}"] = project_svg(
@@ -1531,7 +1609,7 @@ def summary(data: dict, updated: int, made: int) -> str:
     total = lambda key: f"{sum(history[key].values()):,}" if history.get(key) else "–"
     rows = [
         ("📅", "Contributions, last twelve months", f"{s['total']:,}"),
-        ("🔥", "Current streak / longest", f"{s['now'][0]} / {s['best'][0]} days"),
+        ("🔥", "Current streak / longest ever", f"{s['now'][0]} / {record(data, s)[0]} days"),
         ("📝", "Commits, all time", total("commits")),
         ("🔀", "Pull requests merged, all time", total("merged_prs")),
         ("📦", "Public repositories, all time", total("repositories")),
