@@ -1,9 +1,9 @@
 {
  "best_streak": {
   "days": 15,
-  "from": "2025-04-13",
+  "from": "2026-11-26",
   "since": "2022-12-19",
-  "to": "2025-04-27"
+  "to": "2026-12-10"
  },
  "calendar": {
   "2025-12-07": 0,
@@ -373,7 +373,8 @@
   "2026-12-06": 10,
   "2026-12-07": 5,
   "2026-12-08": 2,
-  "2026-12-09": 4
+  "2026-12-09": 4,
+  "2026-12-10": 7
  },
  "history": {
   "commits": {
@@ -381,7 +382,7 @@
    "2023": 5,
    "2024": 145,
    "2025": 311,
-   "2026": 394
+   "2026": 400
   },
   "merged_prs": {
    "2022": 0,
@@ -395,7 +396,7 @@
    "2023": 3,
    "2024": 7,
    "2025": 11,
-   "2026": 14
+   "2026": 15
   }
  },
  "languages": {
@@ -407,8 +408,8 @@
   "Kotlin": 4574,
   "Makefile": 3792,
   "PLpgSQL": 4547,
-  "Python": 1347238,
-  "Shell": 1866,
+  "Python": 1384392,
+  "Shell": 2398,
   "TypeScript": 1368207
  },
  "private": true,
@@ -437,7 +438,7 @@
    "html_url": "https://github.com/ak-rahul/ak-rahul",
    "language": "Python",
    "name": "ak-rahul",
-   "pushed_at": "2026-12-08T14:27:48Z",
+   "pushed_at": "2026-12-09T16:47:12Z",
    "stargazers_count": 1
   },
   {
@@ -567,6 +568,15 @@
    "stargazers_count": 1
   },
   {
+   "created_at": "2026-12-10T15:28:03Z",
+   "description": "Why 97 of 100 shoppers never buy again: SQL (DuckDB) + Python retention and delivery study of 97,905 Olist orders. Cohorts, RFM, seller scorecard, logistic regression, late-delivery model and a Power BI dashboard.",
+   "html_url": "https://github.com/ak-rahul/olist-retention-analysis",
+   "language": "Python",
+   "name": "olist-retention-analysis",
+   "pushed_at": "2026-12-10T16:44:17Z",
+   "stargazers_count": 0
+  },
+  {
    "created_at": "2025-04-23T14:08:59Z",
    "description": "Personal portfolio . Next.js 16, Tailwind CSS v4, TypeScript. Warm parchment palette, hairline-rule layout, Lenis smooth scroll.",
    "html_url": "https://github.com/ak-rahul/portfolio",
@@ -671,7 +681,7 @@
    "html_url": "https://github.com/ak-rahul/totally-not-sarcastic",
    "language": "Jupyter Notebook",
    "name": "totally-not-sarcastic",
-   "pushed_at": "2026-12-09T13:19:53Z",
+   "pushed_at": "2026-12-09T16:47:19Z",
    "stargazers_count": 0
   },
   {
@@ -705,6 +715,6 @@
  "user": {
   "created_at": "2022-12-19T11:39:10Z",
   "followers": 18,
-  "public_repos": 35
+  "public_repos": 36
  }
 }
