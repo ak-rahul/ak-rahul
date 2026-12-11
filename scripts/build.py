@@ -33,7 +33,7 @@ the run's page. Every image is made and checked (well-formed, no NaN, every
 one the README uses) before any is written; if anything is wrong the build
 stops and yesterday's images stay up.
 
-Needs: pip install fonttools uharfbuzz
+Needs: uv (https://docs.astral.sh/uv), then: uv run scripts/build.py
 """
 
 from __future__ import annotations
@@ -631,9 +631,9 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
     # And few moving parts. The browser redraws the whole image on every frame
     # that anything in it moves, and each animated element adds to that, so
     # an animation per day and per body bead (170 of them) made scrolling
-    # stutter on slower machines. Now there are seven: the head (moving and
-    # turning), four strokes for the body, the trail that hides eaten days
-    # and the sweep that brings them back.
+    # stutter on slower machines. Now there are five: the head (moving, and
+    # turning), the body (one group of strokes), the trail that hides eaten
+    # days and the sweep that brings them back.
     #
     # The route is one path through the middle of the squares: straight, with
     # a quarter circle of half a step at each turn. Head and body travel it
@@ -645,7 +645,7 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
     heading = lambda k: (points[k][0] - points[k - 1][0], points[k][1] - points[k - 1][1])
     angle = {(1, 0): 0, (0, 1): 90, (-1, 0): 180, (0, -1): -90}
     (sx, sy), facing = centre(points[0]), angle[heading(1)]
-    route = [f"M{sx:.1f} {sy:.1f}"]
+    nodes = [("M", sx, sy, 0)]  # (command, x, y, arc sweep): the route, kept so it can be reversed
     move, turn, sync = [(0.0, sx, sy)], [(0.0, facing)], [(0.0, 0.0)]  # (d, x, y), (d, degrees), (d, s)
     d = s = 0.0
     for k in range(1, len(points) - 1):
@@ -656,7 +656,8 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
         d += (k - 0.5) * step - s  # the straight run up to the turn
         s = (k - 0.5) * step
         ax, ay = px - h1[0] * half, py - h1[1] * half
-        route.append(f"L{ax:.1f} {ay:.1f}")
+        if (round(ax, 1), round(ay, 1)) != (round(nodes[-1][1], 1), round(nodes[-1][2], 1)):
+            nodes.append(("L", ax, ay, 0))  # none between two turns in a row
         move.append((d, ax, ay))
         turn.append((d, facing))
         sync.append((d, s))
@@ -666,7 +667,7 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
             move.append((d + quarter * q / 4, ox + half * (-h2[0] * math.cos(a) + h1[0] * math.sin(a)),
                          oy + half * (-h2[1] * math.cos(a) + h1[1] * math.sin(a))))
         bx, by = px + h2[0] * half, py + h2[1] * half
-        route.append(f"A{half:.2f} {half:.2f} 0 0 {int(h1[0] * h2[1] - h1[1] * h2[0] > 0)} {bx:.1f} {by:.1f}")
+        nodes.append(("A", bx, by, int(h1[0] * h2[1] - h1[1] * h2[0] > 0)))
         d, s = d + quarter, (k + 0.5) * step
         facing += (angle[h2] - angle[h1] + 180) % 360 - 180  # the short way round
         turn.append((d, facing))
@@ -674,20 +675,26 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
     ex, ey = centre(points[-1])
     d += (len(points) - 1) * step - s
     s = (len(points) - 1) * step
-    route.append(f"L{ex:.1f} {ey:.1f}")
+    nodes.append(("L", ex, ey, 0))
     move.append((d, ex, ey))
     turn.append((d, facing))
     sync.append((d, s))
-    route, length_d, length_s = "".join(route), d, s
+    length_d, length_s = d, s
+    arc = f"A{half:.2f} {half:.2f} 0 0 "
+    # The same route drawn head end first, for the body (see below): each
+    # piece goes back to the node before it, and each turn bends the other way.
+    backward = f"M{ex:.1f} {ey:.1f}" + "".join(
+        (f"{arc}{1 - nodes[k][3]} " if nodes[k][0] == "A" else "L") + f"{nodes[k - 1][1]:.1f} {nodes[k - 1][2]:.1f}"
+        for k in range(len(nodes) - 1, 0, -1))
 
     run = length_d / speed
     sweep = run + 0.3  # then the eaten days come back, in a sweep left to right
     cycle = round(sweep + 1.4 + 1.8, 2)
-    pct = lambda sec: f"{min(max(sec, 0) / cycle * 100, 100):.3f}%"
+    pct = lambda sec: f"{min(max(sec, 0) / cycle * 100, 100):.2f}%"  # a hundredth is a few ms
     at = lambda dist: pct(dist / speed)
     clock = f"{cycle}s linear {begin}s infinite backwards"
     keyframes = lambda name, frames: f"@keyframes {name}{{{''.join(f'{when}{{{rule}}}' for when, rule in frames)}}}"
-    css = [f".{name}{{animation:{name} {clock}}}" for name in ("hm", "hr", "tr", "wp", "b0", "b1", "b2", "b3")]
+    css = [f".{name}{{animation:{name} {clock}}}" for name in ("hm", "hr", "tr", "wp", "bd")]
     css.append(keyframes("hm", [(at(dist), f"transform:translate({x - sx:.1f}px,{y - sy:.1f}px)") for dist, x, y in move]
                          + [("100%", f"transform:translate({ex - sx:.1f}px,{ey - sy:.1f}px)")]))
     css.append(keyframes("hr", [(at(dist), f"transform:rotate({deg}deg)") for dist, deg in turn]
@@ -720,18 +727,28 @@ def snake_grid(t, days, x0, y0, width, weeks, begin, speed, length):
     out.append('<g mask="url(#eaten)">' + "".join(square(c, r, f'fill="{t["ink"]}" fill-opacity="{shade}"')
                                                   for (c, r), shade in sorted(days_on.items())) + "</g>")
 
-    # The body: four strokes along the route, each a dash ending under the
-    # head, shorter and wider towards it, so it tapers to the tail.
-    body, full = cell * 0.66, length * step
-    snake = []
-    for i, (share, thick) in enumerate(((1, 0.45), (0.72, 0.65), (0.45, 0.84), (0.2, 1))):
-        span = full * share
-        css.append(keyframes(f"b{i}", [("0%", f"stroke-dashoffset:{span:.1f}px"),
-                                       (pct(run), f"stroke-dashoffset:{span - length_d:.1f}px"),
-                                       ("100%", f"stroke-dashoffset:{span - length_d:.1f}px")]))
-        snake.append(f'<path class="b{i}" d="{route}" fill="none" stroke="{t["red"]}" stroke-width="{body * thick:.2f}" '
-                     f'stroke-linecap="round" stroke-linejoin="round" stroke-dasharray="{span:.1f} {length_d + 2 * full:.1f}" '
-                     f'stroke-dashoffset="{span:.1f}"/>')
+    # The body: strokes along the route, each a dash ending under the head,
+    # shorter and wider towards it, so it tapers to the tail. Many thin steps
+    # rather than a few big ones, so its edge reads as one smooth line.
+    #
+    # They are drawn on the route reversed, head end first, so every dash
+    # starts (in its own pattern) where the head is: then one dash offset
+    # places them all, and it is animated once, on their group, which they
+    # inherit it from. The route is written once and each stroke is a <use>
+    # of it, which inherits its width and dashes too. Offset -length_d puts the dashes past the route's
+    # start (the snake not yet in); offset 0 puts them past its end.
+    body, full, rings = cell * 0.66, length * step, 8
+    gap = length_d + 2 * full
+    css.append(keyframes("bd", [("0%", f"stroke-dashoffset:{-length_d:.1f}px"),
+                                (pct(run), "stroke-dashoffset:0px"), ("100%", "stroke-dashoffset:0px")]))
+    snake = [f'<g class="bd" fill="none" stroke="{t["red"]}" stroke-linecap="round" stroke-linejoin="round" '
+             f'stroke-dashoffset="{-length_d:.1f}"><defs><path id="spine" d="{backward}" pathLength="{length_d:.1f}"/></defs>']
+    for i in range(rings):
+        share = 1 - 0.8 * i / (rings - 1)  # the whole length down to a fifth
+        thick = 1 - 0.6875 * (share - 0.2)  # 0.45 at the tail, 1 by the head
+        snake.append(f'<use href="#spine" stroke-width="{body * thick:.2f}" '
+                     f'stroke-dasharray="{full * share:.1f} {gap:.1f}"/>')
+    snake.append("</g>")
     snake.append(
         f'<g fill="{t["red"]}" transform="translate({sx:.1f} {sy:.1f})"><g class="hm"><g class="hr">'
         f'<ellipse rx="{cell * 0.5:.2f}" ry="{cell * 0.42:.2f}"/>'

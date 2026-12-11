@@ -1,10 +1,17 @@
 name: 🎨 Build README
-run-name: ${{ github.event_name == 'schedule' && '🌅 Daily rebuild' || format('🖐️ Rebuild by hand, by {0}', github.actor) }}
+run-name: ${{ github.event_name == 'schedule' && '🌅 Daily rebuild' || github.event_name == 'push' && '🔧 Rebuild after a code change' || format('🖐️ Rebuild by hand, by {0}', github.actor) }}
 
 on:
   schedule: # once a day at 03:17 UTC (08:47 IST); only commits when something changed
     - cron: "17 3 * * *"
   workflow_dispatch: # and by hand, from the Actions tab
+  push: # and when the drawing code changes, so a broken build shows today, not tomorrow
+    branches: [main]
+    paths:
+      - "scripts/**"
+      - "pyproject.toml"
+      - "uv.lock"
+      - ".github/workflows/build.yml"
 
 permissions:
   contents: write
@@ -23,16 +30,16 @@ jobs:
       - name: 📥 Check out
         uses: actions/checkout@v4
 
-      - name: 🐍 Set up Python
-        uses: actions/setup-python@v5
+      - name: 🐍 Set up uv
+        uses: astral-sh/setup-uv@v6
         with:
-          python-version: "3.12"
+          enable-cache: true
 
-      - name: 🔤 Install font tools
-        run: pip install fonttools==4.60.1 uharfbuzz==0.57.0
+      - name: 🔤 Install Python and font tools
+        run: uv sync --locked
 
       - name: 🎨 Fetch GitHub data and redraw
-        run: python scripts/build.py
+        run: uv run --locked scripts/build.py
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # optional: a read-only personal token, so private repositories count too

@@ -1,0 +1,12 @@
+[project]
+name = "ak-rahul-profile"
+version = "0.1.0"
+description = "Draws the images in my GitHub profile README."
+requires-python = ">=3.12"
+dependencies = [
+    "fonttools==4.60.1",
+    "uharfbuzz==0.57.0",
+]
+
+[tool.uv]
+package = false

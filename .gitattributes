@@ -1,0 +1,3 @@
+# keep line endings LF everywhere, so a build on Windows and one in CI write the same bytes
+* text=auto eol=lf
+*.ttf binary
