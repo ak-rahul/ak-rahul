@@ -1,9 +1,9 @@
 {
  "best_streak": {
-  "days": 19,
+  "days": 20,
   "from": "2026-11-26",
   "since": "2022-12-19",
-  "to": "2026-12-14"
+  "to": "2026-12-15"
  },
  "calendar": {
   "2025-12-14": 0,
@@ -371,8 +371,9 @@
   "2026-12-11": 8,
   "2026-12-12": 17,
   "2026-12-13": 2,
-  "2026-12-14": 3,
-  "2026-12-15": 0
+  "2026-12-14": 4,
+  "2026-12-15": 7,
+  "2026-12-16": 0
  },
  "history": {
   "commits": {
@@ -380,14 +381,14 @@
    "2023": 5,
    "2024": 145,
    "2025": 311,
-   "2026": 431
+   "2026": 438
   },
   "merged_prs": {
    "2022": 0,
    "2023": 0,
    "2024": 0,
    "2025": 0,
-   "2026": 38
+   "2026": 39
   },
   "repositories": {
    "2022": 0,
@@ -401,7 +402,7 @@
   "Dockerfile": 1921,
   "Java": 142301,
   "JavaScript": 198179,
-  "Jupyter Notebook": 223686,
+  "Jupyter Notebook": 970843,
   "Just": 2002,
   "Kotlin": 4574,
   "Makefile": 3792,
@@ -436,7 +437,7 @@
    "html_url": "https://github.com/ak-rahul/ak-rahul",
    "language": "Python",
    "name": "ak-rahul",
-   "pushed_at": "2026-12-13T17:43:43Z",
+   "pushed_at": "2026-12-14T19:16:57Z",
    "stargazers_count": 1
   },
   {
@@ -524,9 +525,9 @@
    "created_at": "2026-11-29T08:21:13Z",
    "description": "Kaggle competitions, hackathons and practice: code, validation write-ups and what didn't work.",
    "html_url": "https://github.com/ak-rahul/kaggle-arena",
-   "language": "Python",
+   "language": "Jupyter Notebook",
    "name": "kaggle-arena",
-   "pushed_at": "2026-12-01T19:05:45Z",
+   "pushed_at": "2026-12-15T12:58:48Z",
    "stargazers_count": 0
   },
   {
