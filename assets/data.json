@@ -1,9 +1,9 @@
 {
  "best_streak": {
-  "days": 25,
+  "days": 27,
   "from": "2026-11-26",
   "since": "2022-12-19",
-  "to": "2026-12-20"
+  "to": "2026-12-22"
  },
  "calendar": {
   "2025-12-21": 0,
@@ -366,12 +366,13 @@
   "2026-12-13": 2,
   "2026-12-14": 4,
   "2026-12-15": 7,
-  "2026-12-16": 1,
+  "2026-12-16": 4,
   "2026-12-17": 4,
   "2026-12-18": 5,
   "2026-12-19": 1,
-  "2026-12-20": 1,
-  "2026-12-21": 0
+  "2026-12-20": 10,
+  "2026-12-21": 12,
+  "2026-12-22": 3
  },
  "history": {
   "commits": {
@@ -379,14 +380,14 @@
    "2023": 5,
    "2024": 145,
    "2025": 311,
-   "2026": 449
+   "2026": 475
   },
   "merged_prs": {
    "2022": 0,
    "2023": 0,
    "2024": 0,
    "2025": 0,
-   "2026": 39
+   "2026": 41
   },
   "repositories": {
    "2022": 0,
@@ -405,7 +406,7 @@
   "Kotlin": 4574,
   "Makefile": 3792,
   "PLpgSQL": 4547,
-  "Python": 1392990,
+  "Python": 1982967,
   "Shell": 2398,
   "TypeScript": 1368207
  },
@@ -435,7 +436,7 @@
    "html_url": "https://github.com/ak-rahul/ak-rahul",
    "language": "Python",
    "name": "ak-rahul",
-   "pushed_at": "2026-12-20T09:23:52Z",
+   "pushed_at": "2026-12-21T10:35:23Z",
    "stargazers_count": 1
   },
   {
@@ -444,7 +445,7 @@
    "html_url": "https://github.com/ak-rahul/banana-bench",
    "language": "Python",
    "name": "banana-bench",
-   "pushed_at": "2026-12-13T10:32:27Z",
+   "pushed_at": "2026-12-22T05:36:47Z",
    "stargazers_count": 0
   },
   {
@@ -692,11 +693,11 @@
   },
   {
    "created_at": "2026-03-07T10:10:24Z",
-   "description": null,
+   "description": "A vehicle service centre, simulated twice: discrete-event vs agent-based customers with moods, on the same day. Paired experiments with 95% intervals, staffing sweeps, sensitivity analysis, fitting to your own visit data, and a Streamlit dashboard with an animated replay.",
    "html_url": "https://github.com/ak-rahul/vehicle-service-sim",
    "language": "Python",
    "name": "vehicle-service-sim",
-   "pushed_at": "2026-12-20T19:07:18Z",
+   "pushed_at": "2026-12-21T13:48:15Z",
    "stargazers_count": 0
   },
   {
