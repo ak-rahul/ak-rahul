@@ -2,6 +2,7 @@
  "best_streak": {
   "days": 32,
   "from": "2026-11-26",
+  "running_from": "2026-11-26",
   "since": "2022-12-19",
   "to": "2026-12-27"
  },
@@ -370,7 +371,7 @@
   "2026-12-24": 15,
   "2026-12-25": 10,
   "2026-12-26": 2,
-  "2026-12-27": 8
+  "2026-12-27": 10
  },
  "history": {
   "commits": {
@@ -378,14 +379,14 @@
    "2023": 5,
    "2024": 145,
    "2025": 311,
-   "2026": 534
+   "2026": 535
   },
   "merged_prs": {
    "2022": 0,
    "2023": 0,
    "2024": 0,
    "2025": 0,
-   "2026": 43
+   "2026": 44
   },
   "repositories": {
    "2022": 0,
@@ -416,8 +417,7 @@
    "html_url": "https://github.com/ak-rahul/aeo-diagnostic",
    "language": "Python",
    "name": "aeo-diagnostic",
-   "pushed_at": "2026-05-05T17:11:33Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-05-05T17:11:33Z"
   },
   {
    "created_at": "2025-09-19T14:07:34Z",
@@ -425,8 +425,7 @@
    "html_url": "https://github.com/ak-rahul/AI-ML-Essentials",
    "language": "Jupyter Notebook",
    "name": "AI-ML-Essentials",
-   "pushed_at": "2025-12-06T15:41:09Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-12-06T15:41:09Z"
   },
   {
    "created_at": "2024-07-07T06:28:18Z",
@@ -434,8 +433,7 @@
    "html_url": "https://github.com/ak-rahul/ak-rahul",
    "language": "Python",
    "name": "ak-rahul",
-   "pushed_at": "2026-12-27T16:30:55Z",
-   "stargazers_count": 1
+   "pushed_at": "2026-12-27T17:25:11Z"
   },
   {
    "created_at": "2026-08-16T10:05:13Z",
@@ -443,8 +441,7 @@
    "html_url": "https://github.com/ak-rahul/banana-bench",
    "language": "Python",
    "name": "banana-bench",
-   "pushed_at": "2026-12-27T10:32:32Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-27T10:32:32Z"
   },
   {
    "created_at": "2024-04-29T16:47:46Z",
@@ -452,8 +449,7 @@
    "html_url": "https://github.com/ak-rahul/BigBook",
    "language": "JavaScript",
    "name": "BigBook",
-   "pushed_at": "2024-07-09T04:45:58Z",
-   "stargazers_count": 1
+   "pushed_at": "2024-07-09T04:45:58Z"
   },
   {
    "created_at": "2024-07-11T10:47:59Z",
@@ -461,8 +457,7 @@
    "html_url": "https://github.com/ak-rahul/chat-with-pdf",
    "language": "Python",
    "name": "chat-with-pdf",
-   "pushed_at": "2024-07-11T10:48:05Z",
-   "stargazers_count": 1
+   "pushed_at": "2024-07-11T10:48:05Z"
   },
   {
    "created_at": "2024-12-05T10:10:38Z",
@@ -470,8 +465,7 @@
    "html_url": "https://github.com/ak-rahul/CloudCampus",
    "language": "TypeScript",
    "name": "CloudCampus",
-   "pushed_at": "2025-05-28T08:42:37Z",
-   "stargazers_count": 1
+   "pushed_at": "2025-05-28T08:42:37Z"
   },
   {
    "created_at": "2025-09-19T13:41:50Z",
@@ -479,8 +473,7 @@
    "html_url": "https://github.com/ak-rahul/datasets",
    "language": null,
    "name": "datasets",
-   "pushed_at": "2026-02-05T09:21:48Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-02-05T09:21:48Z"
   },
   {
    "created_at": "2025-11-12T15:05:12Z",
@@ -488,8 +481,7 @@
    "html_url": "https://github.com/ak-rahul/DrRepo",
    "language": "Python",
    "name": "DrRepo",
-   "pushed_at": "2026-12-25T14:24:25Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-25T14:24:25Z"
   },
   {
    "created_at": "2026-12-06T08:51:18Z",
@@ -497,8 +489,7 @@
    "html_url": "https://github.com/ak-rahul/ephemeris",
    "language": "TypeScript",
    "name": "ephemeris",
-   "pushed_at": "2026-12-06T08:51:39Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-06T08:51:39Z"
   },
   {
    "created_at": "2024-12-14T12:42:21Z",
@@ -506,8 +497,7 @@
    "html_url": "https://github.com/ak-rahul/ExpenseTracker",
    "language": "JavaScript",
    "name": "ExpenseTracker",
-   "pushed_at": "2024-12-14T12:42:25Z",
-   "stargazers_count": 1
+   "pushed_at": "2024-12-14T12:42:25Z"
   },
   {
    "created_at": "2025-07-29T15:19:33Z",
@@ -515,8 +505,7 @@
    "html_url": "https://github.com/ak-rahul/horizon-website",
    "language": "TypeScript",
    "name": "horizon-website",
-   "pushed_at": "2025-07-29T15:19:49Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-07-29T15:19:49Z"
   },
   {
    "created_at": "2026-11-29T08:21:13Z",
@@ -524,8 +513,7 @@
    "html_url": "https://github.com/ak-rahul/kaggle-arena",
    "language": "Jupyter Notebook",
    "name": "kaggle-arena",
-   "pushed_at": "2026-12-15T12:58:48Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-15T12:58:48Z"
   },
   {
    "created_at": "2026-01-12T17:53:44Z",
@@ -533,8 +521,7 @@
    "html_url": "https://github.com/ak-rahul/kanban-task-manager",
    "language": "TypeScript",
    "name": "kanban-task-manager",
-   "pushed_at": "2026-01-17T19:12:42Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-01-17T19:12:42Z"
   },
   {
    "created_at": "2026-01-01T18:08:14Z",
@@ -542,8 +529,7 @@
    "html_url": "https://github.com/ak-rahul/KrishiSight",
    "language": "Jupyter Notebook",
    "name": "KrishiSight",
-   "pushed_at": "2026-03-22T15:31:24Z",
-   "stargazers_count": 1
+   "pushed_at": "2026-03-22T15:31:24Z"
   },
   {
    "created_at": "2026-06-05T09:44:49Z",
@@ -551,8 +537,7 @@
    "html_url": "https://github.com/ak-rahul/lecture-gpt",
    "language": "TypeScript",
    "name": "lecture-gpt",
-   "pushed_at": "2026-06-06T12:49:34Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-06-06T12:49:34Z"
   },
   {
    "created_at": "2024-11-22T13:53:34Z",
@@ -560,8 +545,7 @@
    "html_url": "https://github.com/ak-rahul/network-labs",
    "language": "Java",
    "name": "network-labs",
-   "pushed_at": "2025-10-04T12:41:47Z",
-   "stargazers_count": 1
+   "pushed_at": "2025-10-04T12:41:47Z"
   },
   {
    "created_at": "2026-12-10T15:28:03Z",
@@ -569,8 +553,7 @@
    "html_url": "https://github.com/ak-rahul/olist-retention-analysis",
    "language": "Python",
    "name": "olist-retention-analysis",
-   "pushed_at": "2026-12-11T17:28:41Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-11T17:28:41Z"
   },
   {
    "created_at": "2025-04-23T14:08:59Z",
@@ -578,8 +561,7 @@
    "html_url": "https://github.com/ak-rahul/portfolio",
    "language": "TypeScript",
    "name": "portfolio",
-   "pushed_at": "2026-12-20T08:05:48Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-20T08:05:48Z"
   },
   {
    "created_at": "2025-09-03T04:33:53Z",
@@ -587,8 +569,7 @@
    "html_url": "https://github.com/ak-rahul/RAG-Assistant",
    "language": "Python",
    "name": "RAG-Assistant",
-   "pushed_at": "2025-12-17T18:56:20Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-12-17T18:56:20Z"
   },
   {
    "created_at": "2026-05-15T07:03:04Z",
@@ -596,8 +577,7 @@
    "html_url": "https://github.com/ak-rahul/resultflow",
    "language": "Java",
    "name": "resultflow",
-   "pushed_at": "2026-05-15T11:04:43Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-05-15T11:04:43Z"
   },
   {
    "created_at": "2023-10-04T13:32:17Z",
@@ -605,8 +585,7 @@
    "html_url": "https://github.com/ak-rahul/Shopping-Cart",
    "language": "Python",
    "name": "Shopping-Cart",
-   "pushed_at": "2023-10-04T13:34:20Z",
-   "stargazers_count": 0
+   "pushed_at": "2023-10-04T13:34:20Z"
   },
   {
    "created_at": "2025-10-20T04:36:59Z",
@@ -614,8 +593,7 @@
    "html_url": "https://github.com/ak-rahul/Simulated-Annealing",
    "language": "Jupyter Notebook",
    "name": "Simulated-Annealing",
-   "pushed_at": "2025-10-22T08:06:36Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-10-22T08:06:36Z"
   },
   {
    "created_at": "2025-10-27T08:24:35Z",
@@ -623,8 +601,7 @@
    "html_url": "https://github.com/ak-rahul/Sorting-Techniques",
    "language": "Jupyter Notebook",
    "name": "Sorting-Techniques",
-   "pushed_at": "2025-10-27T09:30:27Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-10-27T09:30:27Z"
   },
   {
    "created_at": "2026-02-15T06:37:40Z",
@@ -632,8 +609,7 @@
    "html_url": "https://github.com/ak-rahul/sparc-icam-2026",
    "language": "TypeScript",
    "name": "sparc-icam-2026",
-   "pushed_at": "2026-02-27T12:16:21Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-02-27T12:16:21Z"
   },
   {
    "created_at": "2023-11-26T06:57:29Z",
@@ -641,8 +617,7 @@
    "html_url": "https://github.com/ak-rahul/Steganography-Project",
    "language": "Python",
    "name": "Steganography-Project",
-   "pushed_at": "2025-11-09T15:14:43Z",
-   "stargazers_count": 2
+   "pushed_at": "2025-11-09T15:14:43Z"
   },
   {
    "created_at": "2025-02-15T16:20:50Z",
@@ -650,8 +625,7 @@
    "html_url": "https://github.com/ak-rahul/SubscriptionTracker",
    "language": "JavaScript",
    "name": "SubscriptionTracker",
-   "pushed_at": "2025-04-25T14:30:03Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-04-25T14:30:03Z"
   },
   {
    "created_at": "2024-12-17T08:14:36Z",
@@ -659,8 +633,7 @@
    "html_url": "https://github.com/ak-rahul/Summarize",
    "language": "Jupyter Notebook",
    "name": "Summarize",
-   "pushed_at": "2025-01-30T00:18:01Z",
-   "stargazers_count": 1
+   "pushed_at": "2025-01-30T00:18:01Z"
   },
   {
    "created_at": "2023-01-10T08:30:34Z",
@@ -668,8 +641,7 @@
    "html_url": "https://github.com/ak-rahul/To-Do-List",
    "language": "CSS",
    "name": "To-Do-List",
-   "pushed_at": "2023-01-10T08:32:04Z",
-   "stargazers_count": 0
+   "pushed_at": "2023-01-10T08:32:04Z"
   },
   {
    "created_at": "2026-03-17T20:51:51Z",
@@ -677,8 +649,7 @@
    "html_url": "https://github.com/ak-rahul/totally-not-sarcastic",
    "language": "Jupyter Notebook",
    "name": "totally-not-sarcastic",
-   "pushed_at": "2026-12-16T18:58:59Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-16T18:58:59Z"
   },
   {
    "created_at": "2025-10-24T13:31:05Z",
@@ -686,8 +657,7 @@
    "html_url": "https://github.com/ak-rahul/travel-basic",
    "language": "TypeScript",
    "name": "travel-basic",
-   "pushed_at": "2025-10-24T15:06:12Z",
-   "stargazers_count": 0
+   "pushed_at": "2025-10-24T15:06:12Z"
   },
   {
    "created_at": "2026-03-07T10:10:24Z",
@@ -695,8 +665,7 @@
    "html_url": "https://github.com/ak-rahul/vehicle-service-sim",
    "language": "Python",
    "name": "vehicle-service-sim",
-   "pushed_at": "2026-12-21T13:48:15Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-12-21T13:48:15Z"
   },
   {
    "created_at": "2026-03-08T06:28:16Z",
@@ -704,8 +673,7 @@
    "html_url": "https://github.com/ak-rahul/voyager-ai",
    "language": "Python",
    "name": "voyager-ai",
-   "pushed_at": "2026-03-27T16:58:59Z",
-   "stargazers_count": 0
+   "pushed_at": "2026-03-27T16:58:59Z"
   }
  ],
  "user": {
