@@ -7,20 +7,18 @@ each at three widths (860, -mid 540 and -narrow 360; see SIZES and CARD_SIZES).
   link-<name>-*.svg     one tile per link: portfolio, LinkedIn, Hugging Face, Kaggle, email
   project-<repo>-*.svg  one card per project, each with its own drawing: two
                         across the full width, the rest in pairs
-  streaks-*.svg         active days by month, longest and current streak (while they
-                        are the same one, one ring and my week day by day), and
-                        commits, merged pull requests and repositories year by year
+  streaks-*.svg         active days by month, longest and current streak, and commits,
+                        merged pull requests and repositories year by year
   stack-*.svg           the tools I work with
-  stats-*.svg           releases, active repositories, languages as 100 squares
+  languages-*.svg       share of code by language, as 100 squares
 
 Text is set in Archivo (assets/fonts, SIL OFL) and drawn as glyph outlines,
 shaped with HarfBuzz. GitHub serves README images with a CSP that blocks web
 fonts, so outlines are the only way the type looks the same everywhere.
 
-Data comes from the GitHub API, and the release count from PyPI. Set GITHUB_TOKEN to avoid the 60
-requests/hour unauthenticated limit (the workflow does). PROFILE_TOKEN, a
-personal access token with read access to my repositories, takes its place
-when set: then commits, merged pull requests and the contribution calendar
+Data comes from the GitHub API. Set GITHUB_TOKEN to avoid the 60 requests/hour
+unauthenticated limit (the workflow does). PROFILE_TOKEN, a personal access
+token with read access to my repositories, takes its place when set: then commits, merged pull requests and the contribution calendar
 include private work too (repositories are always counted public ones only,
 everywhere); if GitHub refuses it
 (expired, revoked) the build warns and goes on with public data. For local
@@ -31,7 +29,10 @@ Built to run unattended. Requests are retried through network errors, server
 errors and rate limits. Each part of the data (account, languages, yearly
 counts, calendar) is checked for sense, and one that fails or looks wrong is
 taken from the last good build, kept in assets/data.json, with a warning on
-the run's page. Every image is made and checked (well-formed, no NaN, every
+the run's page. A total that halves is doubted for a week, then believed. A
+part that keeps failing for three days turns the run red, once the images are
+published (`--health`, the workflow's last step), so GitHub sends an email
+rather than old figures standing unnoticed. Every image is made and checked (well-formed, no NaN, every
 one the README uses) before any is written; if anything is wrong the build
 stops and yesterday's images stay up.
 
@@ -63,7 +64,6 @@ USER = "ak-rahul"
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 FONTS = ASSETS / "fonts"
-PACKAGE = "banana-bench"  # mine on PyPI
 CACHE = ASSETS / "data.json"  # the last good build's data, for when GitHub has a bad day
 
 # Markup and glue say little about what someone writes, so they are left out
@@ -328,6 +328,9 @@ def pages(path: str) -> list:
         page += 1
 
 
+DOUBT_DAYS, ALARM_DAYS = 7, 3
+
+
 def fetch(last: dict) -> dict:
     """Everything the images need from GitHub, in parts. A part that fails,
     or comes back implausible, is taken from the last good build instead
@@ -335,19 +338,27 @@ def fetch(last: dict) -> dict:
     figures, not broken ones. With nothing to fall back on the build stops,
     and the images stay as they were."""
     data: dict = {}
+    today, since, stale = date.today(), last.get("stale") or {}, {}  # stale: what is failing, and from which day
 
-    def part(keys: tuple, produce, plausible) -> None:
+    def part(keys: tuple, produce, sound, steady=lambda value: True) -> None:
+        """`sound`: whether a result can be right at all. `steady`: whether it
+        is in line with the last one; if not it is doubted, but only for a week."""
+        first = since.get(keys[0], today.isoformat())
         try:
             value = produce()
-            if plausible(value):
-                data.update(value)
-                return
-            problem = "an implausible result"
+            if sound(value):
+                if steady(value) or (today - date.fromisoformat(first)).days >= DOUBT_DAYS:
+                    data.update(value)
+                    return
+                problem = "far below the last good build's"
+            else:
+                problem = "an implausible result"
         except Exception as error:  # any failure: the fallback is the same
             problem = f"{type(error).__name__}: {error}"
         if all(key in last for key in keys):
             warn(f"{', '.join(keys)}: {problem}; keeping the last good build's")
             data.update({key: last[key] for key in keys})
+            stale[keys[0]] = first
         else:
             raise SystemExit(f"{', '.join(keys)}: {problem}, and no earlier data to fall back on")
 
@@ -357,7 +368,7 @@ def fetch(last: dict) -> dict:
         user = api(f"/users/{USER}")
         repos = pages(f"/users/{USER}/repos?type=owner")  # public ones only, whatever the token
         public[:] = repos
-        keep = ("name", "html_url", "description", "language", "created_at", "pushed_at", "stargazers_count")
+        keep = ("name", "html_url", "description", "language", "created_at", "pushed_at")
         return {
             # every public repository, forks and archived ones too: the number GitHub shows
             "user": {"followers": user["followers"], "created_at": user["created_at"],
@@ -399,13 +410,7 @@ def fetch(last: dict) -> dict:
         return all(sum(value["history"][k].values()) >= sum(before.get(k, {}).values()) / 2
                    for k in value["history"])
 
-    part(("history", "private"), counts, believable)
-
-    def releases() -> dict:
-        found = get(f"https://pypi.org/pypi/{PACKAGE}/json", api=False)["releases"]
-        return {"pypi_releases": sum(bool(files) for files in found.values())}
-
-    part(("pypi_releases",), releases, lambda v: v["pypi_releases"] >= max(last.get("pypi_releases", 0) / 2, 1))
+    part(("history", "private"), counts, lambda v: sum(v["history"]["repositories"].values()) > 0, believable)
 
     def contributions() -> dict:
         try:
@@ -421,11 +426,10 @@ def fetch(last: dict) -> dict:
         days = sorted(value["calendar"])
         if len(days) < 360:
             return False
-        end = date.fromisoformat(days[-1])
-        quiet = not sum(value["calendar"].values()) and sum((last.get("calendar") or {}).values())
-        return abs((date.today() - end).days) <= 2 and not quiet
+        return abs((date.today() - date.fromisoformat(days[-1])).days) <= 2
 
-    part(("calendar",), contributions, recent)
+    part(("calendar",), contributions, recent,
+         lambda v: sum(v["calendar"].values()) or not sum((last.get("calendar") or {}).values()))
 
     def longest() -> dict:
         joined = date.fromisoformat(data["user"]["created_at"][:10])
@@ -434,9 +438,10 @@ def fetch(last: dict) -> dict:
         missing = (date.today() - joined).days + 1 - len(days)
         if missing > 7:
             raise RuntimeError(f"{missing} days missing since {joined}")
-        n, start, end = streaks({date.fromisoformat(d): v for d, v in days.items()})["best"]
-        return {"best_streak": {"days": n, "from": start and start.isoformat(),
-                                "to": end and end.isoformat(), "since": joined.isoformat()}}
+        s = streaks({date.fromisoformat(d): v for d, v in days.items()})
+        (n, start, end), (_, running) = s["best"], s["now"]
+        return {"best_streak": {"days": n, "from": start and start.isoformat(), "to": end and end.isoformat(),
+                                "running_from": running and running.isoformat(), "since": joined.isoformat()}}
 
     def kept(value: dict) -> bool:
         """A record can only grow, short of a repository deleted: half of
@@ -444,10 +449,21 @@ def fetch(last: dict) -> dict:
         return value["best_streak"]["days"] >= (last.get("best_streak") or {}).get("days", 0) / 2
 
     try:
-        part(("best_streak",), longest, kept)
+        part(("best_streak",), longest, lambda v: True, kept)
     except SystemExit as error:  # nothing to fall back on: not worth stopping the build for
         warn(f"{error}; the longest streak shown is the last year's")
+    if REFUSED:
+        stale["PROFILE_TOKEN"] = since.get("PROFILE_TOKEN", today.isoformat())
+    if stale:
+        data["stale"] = stale
     return data
+
+
+def health(data: dict) -> list[str]:
+    """What has been failing for days on end, and so needs me."""
+    days = {name: (date.today() - date.fromisoformat(day)).days for name, day in (data.get("stale") or {}).items()}
+    return [f"{name} has failed for {n} days" + (": renew the PROFILE_TOKEN secret" if name == "PROFILE_TOKEN" else "")
+            for name, n in days.items() if n >= ALARM_DAYS]
 
 
 def history(joined: int, repos: list[dict]) -> dict:
@@ -549,7 +565,11 @@ def scraped_calendar(span: str = "") -> dict[str, int]:
 
 
 def load_data(argv: list[str]) -> dict:
-    last = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
+    try:
+        last = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
+    except ValueError as error:  # damaged, by a bad merge say: this build makes a new one
+        warn(f"{CACHE.name} cannot be read ({error}); starting afresh")
+        last = {}
     if "--data" in argv:
         path = Path(argv[argv.index("--data") + 1])
         if path.exists():
@@ -841,33 +861,14 @@ def header_svg(t: dict, data: dict, width: int = WIDE) -> str:
     return svg(width, round(base + 6), label, "".join(body), css)
 
 
-# --------------------------------------------------------------------- stats
+# ----------------------------------------------------------------- languages
 
 
 def percent(share: float) -> str:
     return "<1%" if share < 0.005 else f"{share * 100:.0f}%"
 
 
-def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
-    now = datetime.now(timezone.utc)
-    moment = lambda stamp: datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    figures = [  # what the profile page around this does not already say
-        (f'{data["pypi_releases"]:,}', "releases on PyPI"),
-        (f'{sum(now - moment(r["pushed_at"]) <= timedelta(days=90) for r in data["repos"]):,}', "repos active in 90 days"),
-        (f'{max(data["calendar"].values()):,}', "contributions, best day"),
-        (f'{(now - moment(data["user"]["created_at"])).days // 365}+', "years on GitHub"),
-    ]
-    narrow = width < WIDE
-    per_row = 2  # narrow: the figures in a row, languages below
-    body = section(t, "On GitHub", width=width)
-    for i, (value, label) in enumerate(figures):
-        if narrow:
-            x, y, size, room = (i % per_row) * width / per_row, 128 + (i // per_row) * 88, 52, width / per_row - 14
-        else:
-            x, y, size, room = (i % 2) * 206, 146 + (i // 2) * 104, 64, 206 - 16 if i % 2 == 0 else 240
-        body.append(text(x - 2, y, value, DISPLAY, fitted(value, DISPLAY, size, room), t["ink"], tabular=True))
-        body.append(text(x, y + 26, label, TEXT, 14, t["quiet"]))
-
+def languages_svg(t: dict, data: dict, width: int = WIDE) -> str:
     total = sum(data["languages"].values()) or 1
     ranked = sorted(((SHORT_NAMES.get(name, name), size) for name, size in data["languages"].items()),
                     key=lambda kv: kv[1], reverse=True)
@@ -875,22 +876,24 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
 
-    x0, top = (0, 206 + (len(figures) // per_row - 1) * 88) if narrow else (452, 104)
-    heading = f"Mostly {rows[0][0]}, then {rows[1][0]}" if len(rows) > 1 else f"Mostly {rows[0][0]}"
-    body.append(text(x0, top, heading, DISPLAY, fitted(heading, DISPLAY, 18 if narrow else 20, width - x0), t["ink"]))
-    sub = wrap("Share of code across my repositories, a square per percent", TEXT, 14, width - x0)
-    for k, line in enumerate(sub):
-        body.append(text(x0, top + 24 + k * 18, line, TEXT, 14, t["quiet"]))
+    note = "Across my repositories, a square per percent"
+    if width >= WIDE:
+        body, grid_y = section(t, "Code by language", note, width), 88
+    else:  # no room beside the title
+        body, sub = section(t, "Code by language", width=width), wrap(note, TEXT, 14, width)
+        body += [text(0, 84 + k * 18, line, TEXT, 14, t["quiet"]) for k, line in enumerate(sub)]
+        grid_y = 104 + (len(sub) - 1) * 18
     # A hundred squares, one per percent, like the days in the header: filled
     # down each column, then across, so each language is one band. The top
     # language is red, the second green, the rest shades of ink that fade
     # with rank. A key beneath names each, so no one has to tell shades apart.
     shades = [(t["red"], 1), (t["teal"], 1)] + [(t["ink"], o) for o in (0.6, 0.4, 0.25, 0.13)]
+    # With room, squares left and key right, on the columns of the project cards.
     columns_of, per_column = 25, 4
     gap = 3 if width < MID else 4
-    step = (width - x0 + gap) / columns_of
+    beside = width >= WIDE
+    step = ((422 if beside else width) + gap) / columns_of
     cell = step - gap
-    grid_y = top + 44 + (len(sub) - 1) * 18
     whole = [size * 100 / total for _, size in rows]
     squares = [int(w) for w in whole]
     for i in sorted(range(len(rows)), key=lambda i: whole[i] - squares[i], reverse=True)[:100 - sum(squares)]:
@@ -901,27 +904,28 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
         for _ in range(n):
             c, r = divmod(k, per_column)
             k += 1
-            body.append(f'<rect class="sg" style="animation-delay:{0.2 + c * 0.03:.2f}s" x="{x0 + c * step:.1f}" '
+            body.append(f'<rect class="sg" style="animation-delay:{0.2 + c * 0.75 / columns_of:.2f}s" x="{c * step:.1f}" '
                         f'y="{grid_y + r * step:.1f}" width="{cell:.1f}" height="{cell:.1f}" rx="{cell * 0.2:.1f}" '
                         f'fill="{colour}" fill-opacity="{opacity}"/>')
-    bar_y, bar_h = grid_y, per_column * step - gap
-    columns = 3 if width - x0 >= 500 else 2
-    col = (width - x0) / columns
+    grid_h = per_column * step - gap
+    columns = 3 if MID <= width < WIDE else 2
     per_col = math.ceil(len(rows) / columns)
+    # Beside the squares, the key's first and last rows meet their top and bottom.
+    key_x, key_y, lead = (438, grid_y + 10, (grid_h - 10) / 2) if beside else (0, grid_y + grid_h + 34, 28)
+    col = (width - key_x) / columns
     for i, (name, size) in enumerate(rows):
         colour, opacity = shades[i]
-        kx, ky = x0 + (i // per_col) * col, bar_y + bar_h + 34 + (i % per_col) * 28
-        body.append(f'<rect x="{kx:.1f}" y="{ky - 10}" width="10" height="10" rx="2" fill="{colour}" fill-opacity="{opacity}"/>')
+        kx, ky = key_x + (i // per_col) * col, key_y + (i % per_col) * lead
+        body.append(f'<rect x="{kx:.1f}" y="{ky - 10:.1f}" width="10" height="10" rx="2" fill="{colour}" fill-opacity="{opacity}"/>')
         right = kx + col - (0 if i // per_col == columns - 1 else 20)
         share = percent(size / total)
         room = right - kx - 18 - TEXT.width(share, 14) - 8
         body.append(text(kx + 18, ky, clipped(name, TEXT, 14, room), TEXT, 14, t["ink"]))
         body.append(text(right, ky, share, TEXT, 14, t["ink"], anchor="end", tabular=True))
 
-    last = bar_y + bar_h + 34 + (per_col - 1) * 28
-    height = (last if narrow else max(last, 276)) + 16
+    height = (grid_y + grid_h if beside else key_y + (per_col - 1) * lead) + 16
     shares = ", ".join(f"{name} {percent(size / total)}" for name, size in rows)
-    return svg(width, round(height), f"{'; '.join(f'{v} {l}' for v, l in figures)}. {heading}: {shares}", "".join(body), APPEAR)
+    return svg(width, round(height), f"Share of code across my repositories: {shares}", "".join(body), APPEAR)
 
 
 # --------------------------------------------------------------------- streaks
@@ -965,6 +969,17 @@ def record(data: dict, s: dict) -> tuple:
     return s["best"]
 
 
+def current(data: dict, s: dict, days: dict[date, int]) -> tuple:
+    """The current streak. The calendar holds a year; one that fills it began
+    earlier, on the day the all-time count found."""
+    n, start = s["now"]
+    began = (data.get("best_streak") or {}).get("running_from")
+    if n and began and start == min(days) and date.fromisoformat(began) < start:
+        earlier = date.fromisoformat(began)
+        return n + (start - earlier).days, earlier
+    return n, start
+
+
 def day_month(d: date, year: bool = False) -> str:
     return f"{d.day} {d:%b}" + (f" {d.year}" if year else "")
 
@@ -974,7 +989,8 @@ def date_range(a: date, b: date) -> str:
         return day_month(a, True)
     if (a.year, a.month) == (b.year, b.month):
         return f"{a.day}\u2013{b.day} {b:%b} {b.year}"
-    return f"{day_month(a, a.year != b.year)} \u2013 {day_month(b, True)}"
+    # Under a year apart, the first date needs no year: 26 Nov – 5 Jan 2027.
+    return f"{day_month(a, (b - a).days >= 365)} \u2013 {day_month(b, True)}"
 
 
 def polar(cx, cy, r, a):
@@ -1056,20 +1072,6 @@ def day_ring(t, cx, cy, r, sw, total, filled, colour, delay):
     return "".join(out)
 
 
-def week_bars(t, cx, cy, size, totals, delay):
-    """A column for each day of the week, Monday first, the tallest in red."""
-    gap, foot = size * 0.045, 18
-    w, most = (size - 6 * gap) / 7, max(totals) or 1
-    left, base = cx - size / 2, cy + size / 2 - foot
-    out = []
-    for k, n in enumerate(totals):
-        x, h, top = left + k * (w + gap), max((size - foot) * n / most, 2), n == most
-        out.append(f'<rect class="gb" style="animation-delay:{delay + k * 0.06:.2f}s" x="{x:.1f}" y="{base - h:.1f}" '
-                   f'width="{w:.1f}" height="{h:.1f}" rx="{min(3, w / 4):.1f}" fill="{t["red" if top else "mark"]}"/>')
-        out.append(text(x + w / 2, cy + size / 2 - 2, "MTWTFSS"[k], TEXT, 12, t["ink" if top else "quiet"], anchor="middle"))
-    return "".join(out)
-
-
 def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
     """`days` summed over each of the last twelve months, this one last."""
     last = max(days) if days else date.today()
@@ -1087,67 +1089,62 @@ def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
 
 def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
     """Three figures: days active over the last twelve months, by month; the
-    longest streak since I joined; the current one (a mark per day). While the
-    current streak is the longest they are one ring, and the third figure is
-    contributions by day of the week. Then commits, merged pull requests and
-    repositories, all time and year by year."""
+    longest streak since I joined; the current one (a mark per day). The last
+    two always both show, even while they are the same streak. Then commits,
+    merged pull requests and repositories, all time and year by year."""
     days = year_of_days(data)
     s, months = streaks(days), last_months({d: int(n > 0) for d, n in days.items()})
     best, best_from, best_to = record(data, s)
-    now, now_from = s["now"]
+    now, now_from = current(data, s, days)
+    if now > best:  # the all-time count can be a day behind
+        best, best_from, best_to = now, now_from, now_from + timedelta(days=now - 1)
     plural = lambda n: "day" if n == 1 else "days"
     busiest, most = max(months, key=lambda kv: kv[1])
-    record_now = now > 0 and now >= best
     if not now:
-        current = [f"last active {day_month(s['last'])}"] if s["last"] else ["none yet"]
-    elif record_now:
-        current = [f"since {day_month(now_from)}", "my longest yet"]
+        lately = [f"last active {day_month(s['last'])}"] if s["last"] else ["none yet"]
+    elif now >= best:
+        lately = [f"since {day_month(now_from, now >= 365)}", "my longest yet"]
     else:
-        current = [f"since {day_month(now_from)}", f"{best - now + 1} more to a new best"]
-    week = [sum(n for d, n in days.items() if d.weekday() == k) for k in range(7)]
-    favourite = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[week.index(max(week))]
+        lately = [f"since {day_month(now_from, now >= 365)}", f"{best - now + 1} more to a new best"]
     figures = [
         ("Active days", f"{s['active']:,}", "",
-         ["in the last year"] + ([f"most in {busiest:%B}"] if most else []))]
-    if record_now:
-        figures += [("Current streak", str(now), plural(now), current),
-                    ("By weekday", "", "", ["contributions", f"most on {favourite}s"])]
-    else:
-        figures += [("Longest streak", str(best), plural(best),
-                     [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
-                    ("Current streak", str(now), plural(now), current)]
+         ["in the last year"] + ([f"most in {busiest:%B}"] if most else [])),
+        ("Longest streak", str(best), plural(best),
+         [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
+        ("Current streak", str(now), plural(now), lately),
+    ]
     deepest = max(len(lines) for *_, lines in figures)
     body = section(t, "Streaks", "The last twelve months, and my longest ever", width)
     top = 88
     if width >= WIDE:  # three across: dial, then words to its right
         r, sw, col = 54, 9, width / 3
         place = lambda i: (i * col + r + sw / 2, top + r + sw / 2, i * col + 2 * r + sw + 20, "start")
-        height = top + 2 * r + sw + 22
+        height, beside = top + 2 * r + sw + 22, col - (2 * r + sw + 20) - 12
     elif width >= MID:  # three across: dial, words centred beneath
         r, sw, col = 46, 8, width / 3
         place = lambda i: (i * col + col / 2, top + r + sw / 2, i * col + col / 2, "middle")
         height = top + 2 * r + sw + 30 + 22 + (deepest - 1) * 19 + 16
+        beside = col - 12
     else:  # one per row
         r, sw = 38, 7
         place = lambda i: (r + sw / 2, top - 8 + r + sw / 2 + i * 104, 2 * r + sw + 20, "start")
-        height = top - 8 + 3 * 104 + 8
+        height, beside = top - 8 + 3 * 104 + 8, width - (2 * r + sw + 20)
     for i, (title, value, unit, lines) in enumerate(figures):
         cx, cy, tx, anchor = place(i)
         delay = 0.2 + i * 0.3
         if i == 0:
             drawn, inside = month_dial(t, cx, cy, r, sw, months, delay)
             room = 2 * inside - 4
-        elif title == "By weekday":
-            drawn, room = week_bars(t, cx, cy, 2 * r + sw, week, delay), 0
         else:  # the current streak is cut into as many days as the longest, so they compare day for day
             longest = title == "Longest streak"
             drawn = day_ring(t, cx, cy, r, sw, best, best if longest else now, t["teal" if longest else "red"], delay)
             room = 2 * r - 2 * sw
-        body.append(drawn + (centre_figure(t, cx, cy, room, value, unit) if room else ""))
+        body.append(drawn + centre_figure(t, cx, cy, room, value, unit))
         ty = cy + r + sw / 2 + 30 if anchor == "middle" else cy - 10 - (len(lines) - 1) * 9
         body.append(text(tx, ty, title, DISPLAY, 17 if width < WIDE else 16, t["ink"], anchor=anchor))
         for k, line in enumerate(lines):
-            body.append(text(tx, ty + 22 + k * 19, line, TEXT, 14, t["quiet"], anchor=anchor, tabular=True))
+            size = fitted(line, TEXT, 14, beside)
+            body.append(text(tx, ty + 22 + k * 19, line, TEXT, size, t["quiet"], anchor=anchor, tabular=True))
 
     # Beneath: commits, merged pull requests and repositories. The figure is
     # the all-time total; under it a column per year, this year's in red.
@@ -1645,9 +1642,6 @@ def card_top(t: dict, index: int, opens: str, repo: dict | None, width: float) -
     out = [f'<rect width="{width}" height="1.5" fill="{t["ink"]}"/>',
            text(0, 22, f"{index:02d}", DISPLAY, 13, t["ink"], tabular=True)]
     facts = [SHORT_NAMES.get(repo["language"], repo["language"])] if repo and repo.get("language") else []
-    stars = repo.get("stargazers_count", 0) if repo else 0
-    if stars:
-        facts.append(f"{stars} star" + ("" if stars == 1 else "s"))
     out.append(text(28, 22, " · ".join(facts), TEXT, 13, t["quiet"]))
     out.append(text(width - 15, 22, opens, DISPLAY, 13, t["ink"], anchor="end"))
     ax, ay, a = width - 1, 12.5, 8
@@ -1714,7 +1708,7 @@ def render(data: dict) -> dict[Path, str]:
             images[f"section-links{size}-{name}"] = links_title_svg(theme, width)
             images[f"streaks{size}-{name}"] = streak_svg(theme, data, width)
             images[f"stack{size}-{name}"] = stack_svg(theme, width)
-            images[f"stats{size}-{name}"] = stats_svg(theme, data, width)
+            images[f"languages{size}-{name}"] = languages_svg(theme, data, width)
         for i, (label, sub, _, kind) in enumerate(LINKS):
             for size, w, gap, h, layout in LINK_SIZES:
                 gap = 0 if i == len(LINKS) - 1 else gap
@@ -1754,7 +1748,7 @@ def summary(data: dict, updated: int, made: int) -> str:
     total = lambda key: f"{sum(history[key].values()):,}" if history.get(key) else "–"
     rows = [
         ("📅", "Contributions, last twelve months", f"{s['total']:,}"),
-        ("🔥", "Current streak / longest ever", f"{s['now'][0]} / {record(data, s)[0]} days"),
+        ("🔥", "Current streak / longest ever", f"{current(data, s, year_of_days(data))[0]} / {record(data, s)[0]} days"),
         ("📝", "Commits, all time", total("commits")),
         ("🔀", "Pull requests merged, all time", total("merged_prs")),
         ("📦", "Public repositories, all time", total("repositories")),
@@ -1781,6 +1775,9 @@ def write(path: Path, content: str) -> bool:
 
 
 def main() -> None:
+    if "--health" in sys.argv:
+        failing = health(json.loads(CACHE.read_text(encoding="utf-8")))
+        raise SystemExit("\n".join(failing) if failing else 0)
     data = load_data(sys.argv[1:])
     images = render(data)
     check(images)

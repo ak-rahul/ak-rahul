@@ -1,0 +1,29 @@
+name: ✅ Check
+run-name: ✅ Check ${{ github.head_ref }}
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 🧪 Test the drawing code
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: 📥 Check out
+        uses: actions/checkout@v7
+
+      - name: 🐍 Set up uv
+        uses: astral-sh/setup-uv@v10.4.2
+        with:
+          enable-cache: true
+
+      - name: 🧪 Run the tests
+        run: uv run --locked python -m unittest discover -s tests -v
+
+      - name: 🎨 Draw every image from the saved data
+        run: uv run --locked scripts/build.py --data assets/data.json
