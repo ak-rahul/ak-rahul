@@ -15,6 +15,7 @@ on:
 
 permissions:
   contents: write
+  actions: write # to keep its own schedule on, see the step below
 
 concurrency: # one build at a time; a second waits rather than racing the first's push
   group: build-readme
@@ -28,10 +29,10 @@ jobs:
 
     steps:
       - name: 📥 Check out
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: 🐍 Set up uv
-        uses: astral-sh/setup-uv@v6
+        uses: astral-sh/setup-uv@v10.4.2
         with:
           enable-cache: true
 
@@ -44,6 +45,14 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           # optional: a read-only personal token, so private repositories count too
           PROFILE_TOKEN: ${{ secrets.PROFILE_TOKEN }}
+
+      # GitHub turns a schedule off after 60 days without activity in a public
+      # repository; turning it on again each day keeps that from happening
+      - name: ⏰ Keep the schedule on
+        continue-on-error: true
+        run: gh api --method PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/build.yml/enable"
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: 🚀 Commit and push, if anything changed
         run: |
@@ -63,3 +72,8 @@ jobs:
             fi
           done
           exit 1
+
+      # last, so the images are out first: red, and an email from GitHub, if
+      # some of the data has been failing for days or PROFILE_TOKEN has expired
+      - name: 🩺 Check nothing has been failing for days
+        run: uv run --locked scripts/build.py --health
