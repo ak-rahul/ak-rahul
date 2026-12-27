@@ -11,16 +11,15 @@ each at three widths (860, -mid 540 and -narrow 360; see SIZES and CARD_SIZES).
                         are the same one, one ring and my week day by day), and
                         commits, merged pull requests and repositories year by year
   stack-*.svg           the tools I work with
-  stats-*.svg           releases, active repositories, languages as 100 squares
+  languages-*.svg       share of code by language, as 100 squares
 
 Text is set in Archivo (assets/fonts, SIL OFL) and drawn as glyph outlines,
 shaped with HarfBuzz. GitHub serves README images with a CSP that blocks web
 fonts, so outlines are the only way the type looks the same everywhere.
 
-Data comes from the GitHub API, and the release count from PyPI. Set GITHUB_TOKEN to avoid the 60
-requests/hour unauthenticated limit (the workflow does). PROFILE_TOKEN, a
-personal access token with read access to my repositories, takes its place
-when set: then commits, merged pull requests and the contribution calendar
+Data comes from the GitHub API. Set GITHUB_TOKEN to avoid the 60 requests/hour
+unauthenticated limit (the workflow does). PROFILE_TOKEN, a personal access
+token with read access to my repositories, takes its place when set: then commits, merged pull requests and the contribution calendar
 include private work too (repositories are always counted public ones only,
 everywhere); if GitHub refuses it
 (expired, revoked) the build warns and goes on with public data. For local
@@ -63,7 +62,6 @@ USER = "ak-rahul"
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 FONTS = ASSETS / "fonts"
-PACKAGE = "banana-bench"  # mine on PyPI
 CACHE = ASSETS / "data.json"  # the last good build's data, for when GitHub has a bad day
 
 # Markup and glue say little about what someone writes, so they are left out
@@ -400,12 +398,6 @@ def fetch(last: dict) -> dict:
                    for k in value["history"])
 
     part(("history", "private"), counts, believable)
-
-    def releases() -> dict:
-        found = get(f"https://pypi.org/pypi/{PACKAGE}/json", api=False)["releases"]
-        return {"pypi_releases": sum(bool(files) for files in found.values())}
-
-    part(("pypi_releases",), releases, lambda v: v["pypi_releases"] >= max(last.get("pypi_releases", 0) / 2, 1))
 
     def contributions() -> dict:
         try:
@@ -841,33 +833,14 @@ def header_svg(t: dict, data: dict, width: int = WIDE) -> str:
     return svg(width, round(base + 6), label, "".join(body), css)
 
 
-# --------------------------------------------------------------------- stats
+# ----------------------------------------------------------------- languages
 
 
 def percent(share: float) -> str:
     return "<1%" if share < 0.005 else f"{share * 100:.0f}%"
 
 
-def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
-    now = datetime.now(timezone.utc)
-    moment = lambda stamp: datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    figures = [  # what the profile page around this does not already say
-        (f'{data["pypi_releases"]:,}', "releases on PyPI"),
-        (f'{sum(now - moment(r["pushed_at"]) <= timedelta(days=90) for r in data["repos"]):,}', "repos active in 90 days"),
-        (f'{max(data["calendar"].values()):,}', "contributions, best day"),
-        (f'{(now - moment(data["user"]["created_at"])).days // 365}+', "years on GitHub"),
-    ]
-    narrow = width < WIDE
-    per_row = 2  # narrow: the figures in a row, languages below
-    body = section(t, "On GitHub", width=width)
-    for i, (value, label) in enumerate(figures):
-        if narrow:
-            x, y, size, room = (i % per_row) * width / per_row, 128 + (i // per_row) * 88, 52, width / per_row - 14
-        else:
-            x, y, size, room = (i % 2) * 206, 146 + (i // 2) * 104, 64, 206 - 16 if i % 2 == 0 else 240
-        body.append(text(x - 2, y, value, DISPLAY, fitted(value, DISPLAY, size, room), t["ink"], tabular=True))
-        body.append(text(x, y + 26, label, TEXT, 14, t["quiet"]))
-
+def languages_svg(t: dict, data: dict, width: int = WIDE) -> str:
     total = sum(data["languages"].values()) or 1
     ranked = sorted(((SHORT_NAMES.get(name, name), size) for name, size in data["languages"].items()),
                     key=lambda kv: kv[1], reverse=True)
@@ -875,22 +848,23 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
 
-    x0, top = (0, 206 + (len(figures) // per_row - 1) * 88) if narrow else (452, 104)
-    heading = f"Mostly {rows[0][0]}, then {rows[1][0]}" if len(rows) > 1 else f"Mostly {rows[0][0]}"
-    body.append(text(x0, top, heading, DISPLAY, fitted(heading, DISPLAY, 18 if narrow else 20, width - x0), t["ink"]))
-    sub = wrap("Share of code across my repositories, a square per percent", TEXT, 14, width - x0)
-    for k, line in enumerate(sub):
-        body.append(text(x0, top + 24 + k * 18, line, TEXT, 14, t["quiet"]))
+    note = "Share of code across my repositories, a square per percent"
+    if width >= WIDE:
+        body, grid_y = section(t, "Languages", note, width), 88
+    else:  # no room beside the title
+        body, sub = section(t, "Languages", width=width), wrap(note, TEXT, 14, width)
+        body += [text(0, 84 + k * 18, line, TEXT, 14, t["quiet"]) for k, line in enumerate(sub)]
+        grid_y = 104 + (len(sub) - 1) * 18
     # A hundred squares, one per percent, like the days in the header: filled
     # down each column, then across, so each language is one band. The top
     # language is red, the second green, the rest shades of ink that fade
     # with rank. A key beneath names each, so no one has to tell shades apart.
     shades = [(t["red"], 1), (t["teal"], 1)] + [(t["ink"], o) for o in (0.6, 0.4, 0.25, 0.13)]
-    columns_of, per_column = 25, 4
+    per_column = 2 if width >= WIDE else 4
+    columns_of = 100 // per_column
     gap = 3 if width < MID else 4
-    step = (width - x0 + gap) / columns_of
+    step = (width + gap) / columns_of
     cell = step - gap
-    grid_y = top + 44 + (len(sub) - 1) * 18
     whole = [size * 100 / total for _, size in rows]
     squares = [int(w) for w in whole]
     for i in sorted(range(len(rows)), key=lambda i: whole[i] - squares[i], reverse=True)[:100 - sum(squares)]:
@@ -901,16 +875,16 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
         for _ in range(n):
             c, r = divmod(k, per_column)
             k += 1
-            body.append(f'<rect class="sg" style="animation-delay:{0.2 + c * 0.03:.2f}s" x="{x0 + c * step:.1f}" '
+            body.append(f'<rect class="sg" style="animation-delay:{0.2 + c * 0.75 / columns_of:.2f}s" x="{c * step:.1f}" '
                         f'y="{grid_y + r * step:.1f}" width="{cell:.1f}" height="{cell:.1f}" rx="{cell * 0.2:.1f}" '
                         f'fill="{colour}" fill-opacity="{opacity}"/>')
-    bar_y, bar_h = grid_y, per_column * step - gap
-    columns = 3 if width - x0 >= 500 else 2
-    col = (width - x0) / columns
+    key_y = grid_y + per_column * step - gap + 34
+    columns = 6 if width >= WIDE else 3 if width >= MID else 2
+    col = width / columns
     per_col = math.ceil(len(rows) / columns)
     for i, (name, size) in enumerate(rows):
         colour, opacity = shades[i]
-        kx, ky = x0 + (i // per_col) * col, bar_y + bar_h + 34 + (i % per_col) * 28
+        kx, ky = (i // per_col) * col, key_y + (i % per_col) * 28
         body.append(f'<rect x="{kx:.1f}" y="{ky - 10}" width="10" height="10" rx="2" fill="{colour}" fill-opacity="{opacity}"/>')
         right = kx + col - (0 if i // per_col == columns - 1 else 20)
         share = percent(size / total)
@@ -918,10 +892,9 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
         body.append(text(kx + 18, ky, clipped(name, TEXT, 14, room), TEXT, 14, t["ink"]))
         body.append(text(right, ky, share, TEXT, 14, t["ink"], anchor="end", tabular=True))
 
-    last = bar_y + bar_h + 34 + (per_col - 1) * 28
-    height = (last if narrow else max(last, 276)) + 16
+    height = key_y + (per_col - 1) * 28 + 16
     shares = ", ".join(f"{name} {percent(size / total)}" for name, size in rows)
-    return svg(width, round(height), f"{'; '.join(f'{v} {l}' for v, l in figures)}. {heading}: {shares}", "".join(body), APPEAR)
+    return svg(width, round(height), f"Share of code across my repositories: {shares}", "".join(body), APPEAR)
 
 
 # --------------------------------------------------------------------- streaks
@@ -974,7 +947,8 @@ def date_range(a: date, b: date) -> str:
         return day_month(a, True)
     if (a.year, a.month) == (b.year, b.month):
         return f"{a.day}\u2013{b.day} {b:%b} {b.year}"
-    return f"{day_month(a, a.year != b.year)} \u2013 {day_month(b, True)}"
+    # Under a year apart, the first date needs no year: 26 Nov – 5 Jan 2027.
+    return f"{day_month(a, (b - a).days >= 365)} \u2013 {day_month(b, True)}"
 
 
 def polar(cx, cy, r, a):
@@ -1122,15 +1096,16 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
     if width >= WIDE:  # three across: dial, then words to its right
         r, sw, col = 54, 9, width / 3
         place = lambda i: (i * col + r + sw / 2, top + r + sw / 2, i * col + 2 * r + sw + 20, "start")
-        height = top + 2 * r + sw + 22
+        height, beside = top + 2 * r + sw + 22, col - (2 * r + sw + 20) - 12
     elif width >= MID:  # three across: dial, words centred beneath
         r, sw, col = 46, 8, width / 3
         place = lambda i: (i * col + col / 2, top + r + sw / 2, i * col + col / 2, "middle")
         height = top + 2 * r + sw + 30 + 22 + (deepest - 1) * 19 + 16
+        beside = col - 12
     else:  # one per row
         r, sw = 38, 7
         place = lambda i: (r + sw / 2, top - 8 + r + sw / 2 + i * 104, 2 * r + sw + 20, "start")
-        height = top - 8 + 3 * 104 + 8
+        height, beside = top - 8 + 3 * 104 + 8, width - (2 * r + sw + 20)
     for i, (title, value, unit, lines) in enumerate(figures):
         cx, cy, tx, anchor = place(i)
         delay = 0.2 + i * 0.3
@@ -1147,7 +1122,8 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
         ty = cy + r + sw / 2 + 30 if anchor == "middle" else cy - 10 - (len(lines) - 1) * 9
         body.append(text(tx, ty, title, DISPLAY, 17 if width < WIDE else 16, t["ink"], anchor=anchor))
         for k, line in enumerate(lines):
-            body.append(text(tx, ty + 22 + k * 19, line, TEXT, 14, t["quiet"], anchor=anchor, tabular=True))
+            size = fitted(line, TEXT, 14, beside)
+            body.append(text(tx, ty + 22 + k * 19, line, TEXT, size, t["quiet"], anchor=anchor, tabular=True))
 
     # Beneath: commits, merged pull requests and repositories. The figure is
     # the all-time total; under it a column per year, this year's in red.
@@ -1714,7 +1690,7 @@ def render(data: dict) -> dict[Path, str]:
             images[f"section-links{size}-{name}"] = links_title_svg(theme, width)
             images[f"streaks{size}-{name}"] = streak_svg(theme, data, width)
             images[f"stack{size}-{name}"] = stack_svg(theme, width)
-            images[f"stats{size}-{name}"] = stats_svg(theme, data, width)
+            images[f"languages{size}-{name}"] = languages_svg(theme, data, width)
         for i, (label, sub, _, kind) in enumerate(LINKS):
             for size, w, gap, h, layout in LINK_SIZES:
                 gap = 0 if i == len(LINKS) - 1 else gap
