@@ -1577,31 +1577,36 @@ def art_prices(t, x, y, w, h, turn):
     ])
 
 
-def art_reviews(t, x, y, w, h, turn):
-    """Bad reviews, parcel on time against late: of all reviews, and of those
-    written once the parcel had come. Scene: the lines are drawn again."""
-    x0, x1 = x + 34, x + w - 42
-    at = lambda share: y + 16 + (62 - share) / 62 * (h - 34)
-    timing = f'begin="{LEAD}s" dur="{CYCLE}s" repeatCount="indefinite"'
-    reach = x1 - x0 + 12
-    out = [f'<line x1="{px}" y1="{y + 8}" x2="{px}" y2="{y + h - 16}" stroke="{t["mark"]}" stroke-dasharray="3 3"/>' for px in (x0, x1)]
-    out.append(f'<clipPath id="late"><rect x="{x0 - 6}" y="{y}" width="{reach:.1f}" height="{h}">'
-               f'<animate attributeName="width" values="{reach:.1f};0;0;{reach:.1f};{reach:.1f}" '
-               f'keyTimes="0;{ACT * .3:.3f};{ACT * .38:.3f};{ACT:.3f};1" calcMode="spline" '
-               f'keySplines=".55 0 .85 .4;0 0 1 1;.2 .6 .3 1;0 0 1 1" {timing}/></rect></clipPath><g clip-path="url(#late)">')
-    for share, colour in ((25, "ink"), (62, "red")):
-        out.append(f'<path d="M{x0} {at(9):.1f}L{x1} {at(share):.1f}" stroke="{t[colour]}" stroke-width="2"/>'
-                   f'<circle cx="{x1}" cy="{at(share):.1f}" r="4.5" fill="{t[colour]}"/>')
-    out.append(f'<circle cx="{x0}" cy="{at(9):.1f}" r="4.5" fill="{t["ink"]}"/></g>')
-    out += [
-        text(x0 - 10, at(9) + 5, "9%", TEXT, 14, t["ink"], anchor="end"),
-        text(x1 + 9, at(62) + 5, "62%", DISPLAY, 14, t["ink"]),
-        text(x1 + 9, at(25) + 5, "25%", TEXT, 14, t["ink"]),
-        text(x0 + 10, y + 18, "1–2 star reviews", TEXT, 13, t["quiet"]),
-        text(x1 - 10, at(25) + 26, "after the parcel came", TEXT, 13, t["quiet"], anchor="end", halo=t["page"]),
-        text(x0, y + h, "on time", TEXT, 13, t["quiet"], anchor="middle" if x0 - x > 24 else "start"),
-        text(x1, y + h, "late", TEXT, 13, t["quiet"], anchor="middle"),
-    ]
+def art_pixels(t, x, y, w, h, turn):
+    """Image pixels; the marked ones carry a hidden bit. Scene: a steganalysis pass finds them."""
+    rng = random.Random(5)
+    cell, step = 14, 16
+    cols, rows = int((w + 2) // step), int((h + 2) // step)
+    ox = x + (w - (cols * step - 2)) / 2
+    span = cols * step - 2
+    out, bits = [], []
+    for r in range(rows):
+        for c in range(cols):
+            px, py = ox + c * step, y + r * step
+            shade = 0.12 + 0.5 * (0.5 + 0.5 * math.sin(c / 4 + r / 3)) * rng.uniform(0.6, 1)
+            out.append(f'<rect x="{px:.1f}" y="{py}" width="{cell}" height="{cell}" rx="1.5" fill="{t["mark"]}" fill-opacity="{shade:.2f}"/>')
+            if rng.random() < 0.07:
+                bits.append((px, py))
+    sweep = CYCLE * ACT * 0.8
+    for px, py in bits:  # each bit flares as the scan line crosses it
+        delay = LEAD + (px - ox) / span * sweep
+        out.append(f'<rect x="{px - 1:.1f}" y="{py - 1}" width="{cell + 2}" height="{cell + 2}" rx="2" fill="none" stroke="{t["red"]}" stroke-width="1.5" '
+                   f'class="moving" opacity="0"><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.012;.09;1" '
+                   f'calcMode="spline" keySplines=".2 .8 .3 1;.4 0 .2 1;0 0 1 1" '
+                   f'dur="{CYCLE}s" begin="{delay:.2f}s" repeatCount="indefinite"/></rect>')
+        out.append(f'<circle cx="{px + cell / 2:.1f}" cy="{py + cell / 2}" r="3" fill="{t["red"]}"/>')
+    out.append(
+        f'<rect class="moving" x="{ox - 1:.1f}" y="{y - 4}" width="2" height="{rows * step + 6}" fill="{t["red"]}" opacity="0">'
+        f'<animate attributeName="x" values="{ox - 1:.1f};{ox + span:.1f};{ox + span:.1f}" keyTimes="0;{ACT * .8:.3f};1" '
+        f'dur="{CYCLE}s" begin="{LEAD}s" repeatCount="indefinite"/>'
+        f'<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.012;{ACT * .8 - .012:.3f};{ACT * .8:.3f};1" '
+        f'dur="{CYCLE}s" begin="{LEAD}s" repeatCount="indefinite"/></rect>'
+    )
     return "".join(out)
 
 
@@ -1614,7 +1619,7 @@ PROJECTS = [  # in pairs
     ("totally-not-sarcastic", "Context-aware sarcasm detection with RoBERTa, trained on Reddit and live on Hugging Face.", art_sarcasm, "Live demo"),
     ("ephemeris", "Follows about 17,000 satellites on a live 3D Earth and shows which ones pass over you tonight.", art_orbit, "Code"),
     ("KrishiSight", "Forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM.", art_prices, "Code"),
-    ("olist-retention-analysis", "Why 98 of 100 shoppers never buy again: a delivery and retention study in SQL and Python.", art_reviews, "Code"),
+    ("Steganography-Project", "Hides messages in image pixels (LSB, PVD) with AES-256 and built-in steganalysis.", art_pixels, "Code"),
 ]
 
 
