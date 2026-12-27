@@ -1,21 +1,23 @@
 """Draw every image in the profile README, in a light and a dark version,
-each at three widths (860, -mid 540 and -narrow 360; see SIZES).
+each at three widths (860, -mid 540 and -narrow 360; see SIZES and CARD_SIZES).
 
   header-*.svg          name, roles, and my contributions, a square a day, with a snake through them
   section-work-*.svg    title over the project cards
   section-links-*.svg   title over the link tiles
   link-<name>-*.svg     one tile per link: portfolio, LinkedIn, Hugging Face, Kaggle, email
-  project-<repo>-*.svg  one card per featured project, each with its own drawing
-  streaks-*.svg         the last year by month, longest and current streak, and
+  project-<repo>-*.svg  one card per project, each with its own drawing: two
+                        across the full width, the rest in pairs
+  streaks-*.svg         active days by month, longest and current streak (while they
+                        are the same one, one ring and my week day by day), and
                         commits, merged pull requests and repositories year by year
   stack-*.svg           the tools I work with
-  stats-*.svg           repo, star and follower counts, languages as 100 squares
+  stats-*.svg           releases, active repositories, languages as 100 squares
 
 Text is set in Archivo (assets/fonts, SIL OFL) and drawn as glyph outlines,
 shaped with HarfBuzz. GitHub serves README images with a CSP that blocks web
 fonts, so outlines are the only way the type looks the same everywhere.
 
-Data comes from the GitHub API. Set GITHUB_TOKEN to avoid the 60
+Data comes from the GitHub API, and the release count from PyPI. Set GITHUB_TOKEN to avoid the 60
 requests/hour unauthenticated limit (the workflow does). PROFILE_TOKEN, a
 personal access token with read access to my repositories, takes its place
 when set: then commits, merged pull requests and the contribution calendar
@@ -61,6 +63,7 @@ USER = "ak-rahul"
 ROOT = Path(__file__).resolve().parent.parent
 ASSETS = ROOT / "assets"
 FONTS = ASSETS / "fonts"
+PACKAGE = "banana-bench"  # mine on PyPI
 CACHE = ASSETS / "data.json"  # the last good build's data, for when GitHub has a bad day
 
 # Markup and glue say little about what someone writes, so they are left out
@@ -203,14 +206,20 @@ def svg(width: int, height: int, label: str, body: str, css: str = "", shown: fl
     )
 
 
-SECTION_TOP = 24  # air above each section's rule, so images stack with an even rhythm
+SECTION_TOP = 12  # air above each section's rule, so images stack with an even rhythm
 
 # Every image comes in three widths and is shown at the README column's full
 # width, so nothing depends on two images fitting side by side. The README
 # picks the width nearest the column (GitHub's column is 278-846px, depending
 # on the window), which keeps every image within about 0.75-1.3x its size.
-# The desktop dark <source> comes first: for viewers who set GitHub to dark by
-# hand, its script makes every dark <source> match, so they get the first one.
+#
+# Viewers who set GitHub to dark by hand get one image at every width. GitHub's
+# script swaps the whole media rule of every dark <source> for one that always
+# matches, so the first one wins; and GitHub strips `sizes` and all but the
+# first image of a srcset, so that one cannot offer a choice. In the README it
+# is the full-width image, under a rule that never matches otherwise
+# (min-width: 9999px): right on a computer, but small text on a phone. The
+# cards in pairs read well on both (see CARD_SIZES).
 WIDE, MID, NARROW = 860, 540, 360
 SIZES = ((WIDE, ""), (MID, "-mid"), (NARROW, "-narrow"))
 
@@ -391,6 +400,12 @@ def fetch(last: dict) -> dict:
                    for k in value["history"])
 
     part(("history", "private"), counts, believable)
+
+    def releases() -> dict:
+        found = get(f"https://pypi.org/pypi/{PACKAGE}/json", api=False)["releases"]
+        return {"pypi_releases": sum(bool(files) for files in found.values())}
+
+    part(("pypi_releases",), releases, lambda v: v["pypi_releases"] >= max(last.get("pypi_releases", 0) / 2, 1))
 
     def contributions() -> dict:
         try:
@@ -823,7 +838,7 @@ def header_svg(t: dict, data: dict, width: int = WIDE) -> str:
     span = {26: "six", 39: "nine"}.get(weeks, "twelve")
     label = (f"AK Rahul, Student Trainee at Bosch Global Software Technologies (BGSW); M.Tech student at CUSAT; Bengaluru. "
              f"Below, my contributions over the last {span} months, one square per day: {total} in all.")
-    return svg(width, round(base + 14), label, "".join(body), css)
+    return svg(width, round(base + 6), label, "".join(body), css)
 
 
 # --------------------------------------------------------------------- stats
@@ -834,22 +849,22 @@ def percent(share: float) -> str:
 
 
 def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
-    repos, user = data["repos"], data["user"]
-    joined = datetime.strptime(user["created_at"], "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
-    figures = [
-        (f'{user.get("public_repos", len(repos)):,}', "public repos"),
-        (f'{sum(r["stargazers_count"] for r in repos):,}', "stars"),
-        (f'{user["followers"]:,}', "followers"),
-        (f"{(datetime.now(timezone.utc) - joined).days // 365}+", "years on GitHub"),
+    now = datetime.now(timezone.utc)
+    moment = lambda stamp: datetime.strptime(stamp, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    figures = [  # what the profile page around this does not already say
+        (f'{data["pypi_releases"]:,}', "releases on PyPI"),
+        (f'{sum(now - moment(r["pushed_at"]) <= timedelta(days=90) for r in data["repos"]):,}', "repos active in 90 days"),
+        (f'{max(data["calendar"].values()):,}', "contributions, best day"),
+        (f'{(now - moment(data["user"]["created_at"])).days // 365}+', "years on GitHub"),
     ]
     narrow = width < WIDE
-    per_row = 2 if width < MID else 4  # narrow: the figures in a row, languages below
+    per_row = 2  # narrow: the figures in a row, languages below
     body = section(t, "On GitHub", width=width)
     for i, (value, label) in enumerate(figures):
         if narrow:
-            x, y, size, room = (i % per_row) * width / per_row, 146 + (i // per_row) * 92, 52, width / per_row - 14
+            x, y, size, room = (i % per_row) * width / per_row, 128 + (i // per_row) * 88, 52, width / per_row - 14
         else:
-            x, y, size, room = (i % 2) * 190, 160 + (i // 2) * 108, 64, 190 - 16 if i % 2 == 0 else 240
+            x, y, size, room = (i % 2) * 206, 146 + (i // 2) * 104, 64, 206 - 16 if i % 2 == 0 else 240
         body.append(text(x - 2, y, value, DISPLAY, fitted(value, DISPLAY, size, room), t["ink"], tabular=True))
         body.append(text(x, y + 26, label, TEXT, 14, t["quiet"]))
 
@@ -860,12 +875,12 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
 
-    x0, top = (0, 224 + (len(figures) // per_row - 1) * 92) if narrow else (452, 116)
+    x0, top = (0, 206 + (len(figures) // per_row - 1) * 88) if narrow else (452, 104)
     heading = f"Mostly {rows[0][0]}, then {rows[1][0]}" if len(rows) > 1 else f"Mostly {rows[0][0]}"
     body.append(text(x0, top, heading, DISPLAY, fitted(heading, DISPLAY, 18 if narrow else 20, width - x0), t["ink"]))
-    sub = wrap("Share of code across my repositories, a square per percent", TEXT, 13, width - x0)
+    sub = wrap("Share of code across my repositories, a square per percent", TEXT, 14, width - x0)
     for k, line in enumerate(sub):
-        body.append(text(x0, top + 24 + k * 17, line, TEXT, 13, t["quiet"]))
+        body.append(text(x0, top + 24 + k * 18, line, TEXT, 14, t["quiet"]))
     # A hundred squares, one per percent, like the days in the header: filled
     # down each column, then across, so each language is one band. The top
     # language is red, the second green, the rest shades of ink that fade
@@ -875,7 +890,7 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
     gap = 3 if width < MID else 4
     step = (width - x0 + gap) / columns_of
     cell = step - gap
-    grid_y = top + 44 + (len(sub) - 1) * 17
+    grid_y = top + 44 + (len(sub) - 1) * 18
     whole = [size * 100 / total for _, size in rows]
     squares = [int(w) for w in whole]
     for i in sorted(range(len(rows)), key=lambda i: whole[i] - squares[i], reverse=True)[:100 - sum(squares)]:
@@ -904,9 +919,9 @@ def stats_svg(t: dict, data: dict, width: int = WIDE) -> str:
         body.append(text(right, ky, share, TEXT, 14, t["ink"], anchor="end", tabular=True))
 
     last = bar_y + bar_h + 34 + (per_col - 1) * 28
-    height = (last if narrow else max(last, 294)) + 24
+    height = (last if narrow else max(last, 276)) + 16
     shares = ", ".join(f"{name} {percent(size / total)}" for name, size in rows)
-    return svg(width, round(height), f"{figures[0][0]} public repositories; {heading}: {shares}", "".join(body), APPEAR)
+    return svg(width, round(height), f"{'; '.join(f'{v} {l}' for v, l in figures)}. {heading}: {shares}", "".join(body), APPEAR)
 
 
 # --------------------------------------------------------------------- streaks
@@ -996,13 +1011,13 @@ def centre_figure(t, cx, cy, room, value, unit):
     size = min(room * 0.36, room * 0.78 / max(DISPLAY.width(value, 1), 0.01))
     if unit:
         return (text(cx, cy + size * 0.18, value, DISPLAY, size, t["ink"], anchor="middle", tabular=True)
-                + text(cx, cy + size * 0.18 + 16, unit, TEXT, 12, t["quiet"], anchor="middle"))
+                + text(cx, cy + size * 0.18 + 17, unit, TEXT, 13, t["quiet"], anchor="middle"))
     return text(cx, cy + size * 0.36, value, DISPLAY, size, t["ink"], anchor="middle", tabular=True)
 
 
 def month_dial(t, cx, cy, r, sw, months, delay):
     """The last twelve months as bars radiating round a dial, oldest at twelve
-    o'clock and running clockwise, each as long as that month's total. This
+    o'clock and running clockwise, each as long as that month's figure. This
     month is red. Returns the drawing and the free radius inside."""
     ri, ro = r - sw / 2 - 9, r + sw / 2
     most = max(n for _, n in months) or 1
@@ -1041,8 +1056,22 @@ def day_ring(t, cx, cy, r, sw, total, filled, colour, delay):
     return "".join(out)
 
 
+def week_bars(t, cx, cy, size, totals, delay):
+    """A column for each day of the week, Monday first, the tallest in red."""
+    gap, foot = size * 0.045, 18
+    w, most = (size - 6 * gap) / 7, max(totals) or 1
+    left, base = cx - size / 2, cy + size / 2 - foot
+    out = []
+    for k, n in enumerate(totals):
+        x, h, top = left + k * (w + gap), max((size - foot) * n / most, 2), n == most
+        out.append(f'<rect class="gb" style="animation-delay:{delay + k * 0.06:.2f}s" x="{x:.1f}" y="{base - h:.1f}" '
+                   f'width="{w:.1f}" height="{h:.1f}" rx="{min(3, w / 4):.1f}" fill="{t["red" if top else "mark"]}"/>')
+        out.append(text(x + w / 2, cy + size / 2 - 2, "MTWTFSS"[k], TEXT, 12, t["ink" if top else "quiet"], anchor="middle"))
+    return "".join(out)
+
+
 def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
-    """Contributions in each of the last twelve months, this one last."""
+    """`days` summed over each of the last twelve months, this one last."""
     last = max(days) if days else date.today()
     firsts, y, m = [], last.year, last.month
     for _ in range(12):
@@ -1057,39 +1086,47 @@ def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
 
 
 def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
-    """Three dials: contributions over the last twelve months, month by month;
-    the longest streak since I joined; the current one (a mark per day). Then commits,
-    merged pull requests and repositories, all time and year by year."""
+    """Three figures: days active over the last twelve months, by month; the
+    longest streak since I joined; the current one (a mark per day). While the
+    current streak is the longest they are one ring, and the third figure is
+    contributions by day of the week. Then commits, merged pull requests and
+    repositories, all time and year by year."""
     days = year_of_days(data)
-    s, months = streaks(days), last_months(days)
+    s, months = streaks(days), last_months({d: int(n > 0) for d, n in days.items()})
     best, best_from, best_to = record(data, s)
     now, now_from = s["now"]
     plural = lambda n: "day" if n == 1 else "days"
     busiest, most = max(months, key=lambda kv: kv[1])
+    record_now = now > 0 and now >= best
     if not now:
         current = [f"last active {day_month(s['last'])}"] if s["last"] else ["none yet"]
-    elif now >= best:
+    elif record_now:
         current = [f"since {day_month(now_from)}", "my longest yet"]
     else:
         current = [f"since {day_month(now_from)}", f"{best - now + 1} more to a new best"]
+    week = [sum(n for d, n in days.items() if d.weekday() == k) for k in range(7)]
+    favourite = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[week.index(max(week))]
     figures = [
-        ("Contributions", f"{s['total']:,}", "",
-         ["in the last year", f"active on {s['active']} days"] + ([f"busiest in {busiest:%B}"] if most else [])),
-        ("Longest streak", str(best), plural(best),
-         [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
-        ("Current streak", str(now), plural(now), current),
-    ]
+        ("Active days", f"{s['active']:,}", "",
+         ["in the last year"] + ([f"most in {busiest:%B}"] if most else []))]
+    if record_now:
+        figures += [("Current streak", str(now), plural(now), current),
+                    ("By weekday", "", "", ["contributions", f"most on {favourite}s"])]
+    else:
+        figures += [("Longest streak", str(best), plural(best),
+                     [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
+                    ("Current streak", str(now), plural(now), current)]
     deepest = max(len(lines) for *_, lines in figures)
     body = section(t, "Streaks", "The last twelve months, and my longest ever", width)
-    top = 104
+    top = 88
     if width >= WIDE:  # three across: dial, then words to its right
         r, sw, col = 54, 9, width / 3
         place = lambda i: (i * col + r + sw / 2, top + r + sw / 2, i * col + 2 * r + sw + 20, "start")
-        height = top + 2 * r + sw + 28
+        height = top + 2 * r + sw + 22
     elif width >= MID:  # three across: dial, words centred beneath
         r, sw, col = 46, 8, width / 3
         place = lambda i: (i * col + col / 2, top + r + sw / 2, i * col + col / 2, "middle")
-        height = top + 2 * r + sw + 30 + 22 + (deepest - 1) * 19 + 22
+        height = top + 2 * r + sw + 30 + 22 + (deepest - 1) * 19 + 16
     else:  # one per row
         r, sw = 38, 7
         place = lambda i: (r + sw / 2, top - 8 + r + sw / 2 + i * 104, 2 * r + sw + 20, "start")
@@ -1100,14 +1137,17 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
         if i == 0:
             drawn, inside = month_dial(t, cx, cy, r, sw, months, delay)
             room = 2 * inside - 4
+        elif title == "By weekday":
+            drawn, room = week_bars(t, cx, cy, 2 * r + sw, week, delay), 0
         else:  # the current streak is cut into as many days as the longest, so they compare day for day
-            drawn = day_ring(t, cx, cy, r, sw, best, best if i == 1 else now, t["teal" if i == 1 else "red"], delay)
+            longest = title == "Longest streak"
+            drawn = day_ring(t, cx, cy, r, sw, best, best if longest else now, t["teal" if longest else "red"], delay)
             room = 2 * r - 2 * sw
-        body.append(drawn + centre_figure(t, cx, cy, room, value, unit))
+        body.append(drawn + (centre_figure(t, cx, cy, room, value, unit) if room else ""))
         ty = cy + r + sw / 2 + 30 if anchor == "middle" else cy - 10 - (len(lines) - 1) * 9
         body.append(text(tx, ty, title, DISPLAY, 17 if width < WIDE else 16, t["ink"], anchor=anchor))
         for k, line in enumerate(lines):
-            body.append(text(tx, ty + 22 + k * 19, line, TEXT, 13, t["quiet"], anchor=anchor, tabular=True))
+            body.append(text(tx, ty + 22 + k * 19, line, TEXT, 14, t["quiet"], anchor=anchor, tabular=True))
 
     # Beneath: commits, merged pull requests and repositories. The figure is
     # the all-time total; under it a column per year, this year's in red.
@@ -1124,13 +1164,13 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
         middle = MID <= width < WIDE
         body.append(f'<rect y="{row_top:.0f}" width="{width}" height="1" fill="{t["rule"]}"/>')
         note = "All time, year by year" + (", private commits and PRs included" if private else "")
-        body.append(text(width / 2 if middle else 0, row_top + 30, note, TEXT, 13, t["quiet"],
+        body.append(text(width / 2 if middle else 0, row_top + 30, note, TEXT, 14, t["quiet"],
                          anchor="middle" if middle else "start"))
         col = width / len(metrics)
         size = 40 if width >= WIDE else 34 if width >= MID else 28
         room = col - (40 if middle else 24 if width >= MID else 12)
         figure_y = row_top + 30 + 20 + size
-        wrapped = [wrap(label, TEXT, 13, room) for _, label in metrics]
+        wrapped = [wrap(label, TEXT, 14, room) for _, label in metrics]
         chart_h = 46 if width >= WIDE else 40 if width >= MID else 36
         base = figure_y + 22 + (max(map(len, wrapped)) - 1) * 17 + 14 + chart_h
         n = len(years)
@@ -1145,7 +1185,7 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
                              fitted(f"{total:,}", DISPLAY, size, room), t["ink"],
                              anchor="middle" if middle else "start", tabular=True))
             for k, line in enumerate(lines):
-                body.append(text(x, figure_y + 22 + k * 17, line, TEXT, 13, t["quiet"],
+                body.append(text(x, figure_y + 22 + k * 17, line, TEXT, 14, t["quiet"],
                                  anchor="middle" if middle else "start"))
             left = x - span / 2 if middle else x
             peak = max(values) or 1
@@ -1160,17 +1200,17 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
                     body.append(f'<rect x="{bx:.1f}" y="{base - 2:.1f}" width="{cw:.1f}" height="2" fill="{t["rule"]}"/>')
                 if cw >= 15 or j in (0, n - 1):  # too thin for a label each: the first and last, kept within the columns
                     lx, anchor = ((bx + cw / 2, "middle") if cw >= 15 else (bx, "start") if j == 0 else (bx + cw, "end"))
-                    body.append(text(lx, base + 15, f"’{year % 100:02d}", TEXT, 11,
+                    body.append(text(lx, base + 16, f"’{year % 100:02d}", TEXT, 12.5,
                                      t["ink"] if now_col else t["quiet"], anchor=anchor))
                 if now_col:  # this year's figure over its column, clear of its neighbours
                     clear = max(heights[max(j - 1, 0):j + 2])
-                    lx = min(bx + cw / 2, width - TEXT.width(f"{v:,}", 12) / 2)  # never past the edge
-                    body.append(text(lx, base - max(clear, 2) - 5, f"{v:,}", TEXT, 12, t["ink"],
+                    lx = min(bx + cw / 2, width - TEXT.width(f"{v:,}", 13) / 2)  # never past the edge
+                    body.append(text(lx, base - max(clear, 2) - 5, f"{v:,}", TEXT, 13, t["ink"],
                                      anchor="middle", tabular=True))
             said.append(f"{total:,} {label} ({values[-1]:,} {'new ' if key == 'repositories' else ''}in {this_year})")
-        height = base + 15 + 22
+        height = base + 16 + 12
     label = (f"Over the last twelve months: {s['total']:,} contributions, active on {s['active']} days"
-             + (f", busiest in {busiest:%B}" if most else "")
+             + (f", {busiest:%B} the most active month" if most else "")
              + f". Longest streak since joining GitHub: {best} {plural(best)}" + (f", {date_range(best_from, best_to)}" if best else "")
              + f". Current streak: {now} {plural(now)}" + (f", since {day_month(now_from, True)}" if now else "")
              + "." + (" All time: " + "; ".join(said) + "." if said else ""))
@@ -1191,7 +1231,7 @@ STACK = [
 def stack_svg(t: dict, width: int = WIDE) -> str:
     body = section(t, "What I work with", width=width)
     if width < WIDE:  # the group, then its tools wrapped beneath
-        y = 104
+        y = 92
         for i, (group, tools) in enumerate(STACK):
             body.append(text(0, y, group, DISPLAY, 15, t["ink"]))
             lines = wrap(tools, TEXT, 15, width)
@@ -1201,22 +1241,22 @@ def stack_svg(t: dict, width: int = WIDE) -> str:
             if i < len(STACK) - 1:
                 body.append(f'<rect y="{y + 14}" width="{width}" height="1" fill="{t["rule"]}"/>')
                 y += 44
-        height = y + 30
+        height = y + 16
     else:
-        top, row = 112, 38
+        top, row = 98, 38
         for i, (group, tools) in enumerate(STACK):
             y = top + i * row
             body.append(text(0, y, group, DISPLAY, 15, t["ink"]))
             body.append(text(220, y, tools, TEXT, 15, t["ink"]))
             if i < len(STACK) - 1:
                 body.append(f'<rect y="{y + 14}" width="{width}" height="1" fill="{t["rule"]}"/>')
-        height = top + row * (len(STACK) - 1) + 30
+        height = top + row * (len(STACK) - 1) + 16
     return svg(width, height, "Tools: " + "; ".join(f"{g}: {s}" for g, s in STACK), "".join(body))
 
 
 def work_title_svg(t: dict, width: int = WIDE) -> str:
-    body = section(t, "Things I've built", "Each card links to the project", width)
-    return svg(width, SECTION_TOP + 66, "Things I've built", "".join(body))
+    body = section(t, "Things I've built", width=width)
+    return svg(width, SECTION_TOP + 58, "Things I've built", "".join(body))
 
 
 # --------------------------------------------------------------------- links
@@ -1242,7 +1282,7 @@ LOGOS = {  # the brands' marks, from Simple Icons (CC0, simpleicons.org), on a 2
 # tile at every width, so one set of widths in the README fits all three
 # designs: 13/64 of the column (20.3%) for a tile with its gap, 12/64 (18.7%)
 # for the last. (suffix, tile width, gap, height, layout)
-LINK_SIZES = (("", 156, 13, 58, "row"), ("-mid", 108, 9, 70, "stack"), ("-narrow", 72, 6, 50, "stack"))
+LINK_SIZES = (("", 156, 13, 62, "row"), ("-mid", 108, 9, 72, "stack"), ("-narrow", 72, 6, 50, "stack"))
 
 
 def link_icon(t: dict, kind: str, x: float, cy: float, s: float) -> str:
@@ -1268,13 +1308,13 @@ def link_icon(t: dict, kind: str, x: float, cy: float, s: float) -> str:
 def link_svg(t: dict, index: int, label: str, sub: str, kind: str,
              width: int, gap: int, height: int, layout: str) -> str:
     """One link: a rule, the brand's mark, the name, and an arrow that slides
-    in on load. "row": the mark beside the name and handle, for the wide
-    column; "stack": the mark above them, and on the narrowest no handle."""
+    in on load. "row": the mark beside the name, the handle beneath, for the
+    wide column; "stack": the mark above them, and on the narrowest no handle."""
     arrow = 9 if layout == "row" else 7
     if layout == "row":
-        s, cy, lx = 20, height / 2 + 4, 30
+        s, cy, lx = 20, 28, 28
         room = width - lx  # the arrow sits above the name, in the corner under the rule
-        label_at, sub_at, sizes = (lx, cy - 1), (lx, cy + 14), (15, 11)
+        label_at, sub_at, sizes = (lx, cy + 5.5), (0, height - 6), (15, 13.5)
         arrow_y = 9
     else:
         s = 18 if width > 90 else 15
@@ -1282,7 +1322,7 @@ def link_svg(t: dict, index: int, label: str, sub: str, kind: str,
         room = width
         label_at = (0, height - (22 if width > 90 else 9))
         sub_at = (0, height - 8) if width > 90 else None
-        sizes = (13, 10) if width > 90 else (11, 0)
+        sizes = (13, 11.5) if width > 90 else (11, 0)
         arrow_y = cy - arrow / 2
     # every name in the row at one size: the longest one sets it
     size = min(fitted(name, DISPLAY, sizes[0], room) for name, *_ in LINKS)
@@ -1290,7 +1330,7 @@ def link_svg(t: dict, index: int, label: str, sub: str, kind: str,
             link_icon(t, kind, 0, cy, s),
             text(*label_at, label, DISPLAY, size, t["ink"])]
     if sub_at:
-        body.append(text(*sub_at, sub, TEXT, fitted(sub, TEXT, sizes[1], room), t["quiet"]))
+        body.append(text(*sub_at, sub, TEXT, fitted(sub, TEXT, sizes[1], width), t["quiet"]))
     ax, ay = width - 1, arrow_y
     body.append(f'<g class="go" fill="none" stroke="{t["red"]}" stroke-width="{2.2 if layout == "row" else 1.9}" stroke-linecap="round" stroke-linejoin="round">'
                 f'<path d="M{ax - arrow:.1f},{ay + arrow:.1f}L{ax:.1f},{ay:.1f}M{ax - arrow * 0.6:.1f},{ay:.1f}H{ax:.1f}V{ay + arrow * 0.6:.1f}"/></g>')
@@ -1304,7 +1344,7 @@ def link_svg(t: dict, index: int, label: str, sub: str, kind: str,
 
 def links_title_svg(t: dict, width: int = WIDE) -> str:
     body = section(t, "Find me", "Each tile is a link", width)
-    return svg(width, SECTION_TOP + 66, "Find me", "".join(body))
+    return svg(width, SECTION_TOP + 58, "Find me", "".join(body))
 
 
 # --------------------------------------------------------------------- projects
@@ -1361,36 +1401,53 @@ def art_banana(t, x, y, w, h, turn):
     return "".join(out)
 
 
-PIPELINE = [1, 2, 1, 5, 1, 1]  # repository, scanners, lead, analysts, critic, report
+# DrRepo 5's stages, as in its docs/architecture.md: how many run side by side, and the name
+PIPELINE = ((1, "clone"), (13, "13 collectors"), (1, "lead"), (5, "5 categories"), (1, "report"))
 
 
 def art_agents(t, x, y, w, h, turn):
-    """DrRepo's agents. Scene: one audit runs through them, stage by stage."""
-    cols, mid = len(PIPELINE), y + h / 2 - 8
-    nodes = []
-    for c, count in enumerate(PIPELINE):
-        cx = x + 24 + c * (w - 48) / (cols - 1)
-        nodes.append([(cx, mid + (r - (count - 1) / 2) * 21) for r in range(count)])
-    edges = [(c, f"M{a[0]:.1f} {a[1]:.1f}C{(a[0] + b[0]) / 2:.1f} {a[1]:.1f} {(a[0] + b[0]) / 2:.1f} {b[1]:.1f} {b[0]:.1f} {b[1]:.1f}")
-             for c in range(cols - 1) for a in nodes[c] for b in nodes[c + 1]]
-    out = [f'<path d="{d}" fill="none" stroke="{t["rule"]}" stroke-width="1.2"/>' for _, d in edges]
-    stage = ACT / (cols - 1)
+    """DrRepo's pipeline. Scene: one audit runs through it, stage by stage.
+    Where there is room the report shows a real result: DrRepo's score for
+    pallets/click, the example in its README."""
+    score = 65 if w > 420 else None
+    last, mid = len(PIPELINE) - 1, y + h / 2 - 8
+    apart = lambda count: min(21, (h - 34) / max(count - 1, 1))
+    size = lambda count: min(6, apart(count) * 0.36)
+    columns = []
+    for c, (count, _) in enumerate(PIPELINE):
+        cx = x + 24 + c * (w - 48) / last
+        columns.append([(cx, mid + (r - (count - 1) / 2) * apart(count)) for r in range(count)])
+    edges = [(c, k, f"M{a[0]:.1f} {a[1]:.1f}C{(a[0] + b[0]) / 2:.1f} {a[1]:.1f} {(a[0] + b[0]) / 2:.1f} {b[1]:.1f} {b[0]:.1f} {b[1]:.1f}")
+             for c in range(last) for k, (a, b) in enumerate((a, b) for a in columns[c] for b in columns[c + 1])]
+    out = [f'<path d="{d}" fill="none" stroke="{t["rule"]}" stroke-width="1.2"/>' for _, _, d in edges]
+    stage = ACT / last
     timing = f'dur="{CYCLE}s" begin="{LEAD}s" repeatCount="indefinite"'
-    for c, column in enumerate(nodes):
-        for cx, cy in column:
-            fill, ring = {2: (t["red"], t["red"]), 5: (t["ink"], t["ink"])}.get(c, (t["page"], t["ink"]))
-            out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{fill}" stroke="{ring}" stroke-width="1.5"/>')
-            if c:  # each node fills red as work reaches it
-                hit = c * stage
-                out.append(
-                    f'<circle class="moving" cx="{cx:.1f}" cy="{cy:.1f}" r="6" fill="{t["red"]}" opacity="0">'
-                    f'<animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{hit - .01:.3f};{hit + .004:.3f};{hit + .07:.3f};1" '
-                    f'calcMode="spline" keySplines="0 0 1 1;.2 .8 .3 1;.4 0 .2 1;0 0 1 1" {timing}/></circle>'
-                )
-    for c, label in enumerate(("repo", "scanners", "lead", "analysts", "critic", "report")):
-        out.append(text(nodes[c][0][0], y + h - 2, label, TEXT, 12.5, t["ink"] if c == 2 else t["quiet"], anchor="middle"))
+    for c, column in enumerate(columns):
+        radius = size(len(column))
+        dots = lambda extra: "".join(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{radius:.1f}" {extra}/>' for cx, cy in column)
+        if score and c == last:
+            (cx, cy), = column
+            out.append(f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="22" fill="{t["page"]}" stroke="{t["rule"]}" stroke-width="4"/>'
+                       f'<path d="{arc(cx, cy, 22, 0, score / 100 * math.tau)}" fill="none" stroke="{t["teal"]}" stroke-width="4"/>'
+                       + text(cx, cy + 6, str(score), DISPLAY, 17, t["ink"], anchor="middle")
+                       + text(cx + 24, cy - 36, "pallets/click", TEXT, 12.5, t["quiet"], anchor="end"))
+            continue
+        fill, ring = {2: (t["red"], t["red"]), last: (t["ink"], t["ink"])}.get(c, (t["page"], t["ink"]))
+        out.append(dots(f'fill="{fill}" stroke="{ring}" stroke-width="1.5"'))
+        if c:  # a stage fills red as work reaches it
+            hit = c * stage
+            out.append(
+                f'<g class="moving" fill="{t["red"]}" opacity="0">{dots("")}'
+                f'<animate attributeName="opacity" values="0;0;1;0;0" keyTimes="0;{hit - .01:.3f};{hit + .004:.3f};{min(hit + .07, .99):.3f};1" '
+                f'calcMode="spline" keySplines="0 0 1 1;.2 .8 .3 1;.4 0 .2 1;0 0 1 1" {timing}/></g>'
+            )
+    for c, (_, label) in enumerate(PIPELINE):
+        out.append(text(columns[c][0][0], y + h - 2, "score" if score and c == last else label, TEXT, 12.5,
+                        t["ink"] if c == 2 else t["quiet"], anchor="middle"))
     pulses = []
-    for c, d in edges:
+    for c, k, d in edges:
+        if 13 in (PIPELINE[c][0], PIPELINE[c + 1][0]) and k % 3:
+            continue  # a pulse on every third line there: enough to read, and light to draw
         a, b = c * stage, (c + 0.9) * stage
         pulses.append(
             f'<circle r="2.8" fill="{t["red"]}" opacity="0">'
@@ -1528,33 +1585,74 @@ def art_pixels(t, x, y, w, h, turn):
     return "".join(out)
 
 
-PROJECTS = [
-    ("banana-bench", "70+ benchmark functions for testing optimization algorithms. Published on PyPI.", art_banana),
-    ("DrRepo", "Multi-agent platform that runs a health check on any GitHub repository and suggests fixes.", art_agents),
-    ("totally-not-sarcastic", "Context-aware sarcasm detection with RoBERTa, trained on Reddit and live on Hugging Face.", art_sarcasm),
-    ("kanban-task-manager", "Real-time Kanban boards with authentication, built on Next.js and Supabase.", art_kanban),
-    ("KrishiSight", "Forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM.", art_prices),
-    ("Steganography-Project", "Hides messages in image pixels (LSB, PVD) with AES-256 and built-in steganalysis.", art_pixels),
+# name, description, drawing, what the card opens (the README holds the address)
+FEATURES = [  # across the full width
+    ("DrRepo", "Multi-agent platform that runs a health check on any GitHub repository and suggests fixes.", art_agents, "Code"),
+    ("banana-bench", "70+ benchmark functions for testing optimization algorithms. Published on PyPI.", art_banana, "PyPI"),
+]
+PROJECTS = [  # in pairs
+    ("totally-not-sarcastic", "Context-aware sarcasm detection with RoBERTa, trained on Reddit and live on Hugging Face.", art_sarcasm, "Live demo"),
+    ("kanban-task-manager", "Real-time Kanban boards with authentication, built on Next.js and Supabase.", art_kanban, "Code"),
+    ("KrishiSight", "Forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM.", art_prices, "Code"),
+    ("Steganography-Project", "Hides messages in image pixels (LSB, PVD) with AES-256 and built-in steganalysis.", art_pixels, "Code"),
 ]
 
 
-# Card sizes. Cards sit two to a row wherever the README column has room,
-# sized so a pair always fits it; on narrow columns one to a row, filling it.
-# In the README a pair has no space or line break between its two cards (it
-# would take 4px the row does not have), and the breakpoints come from the
+# Sizes of the cards in pairs. In the README each is half the column wide, with
+# no space or line break between the two (it would take 4px the row does not
+# have), so a pair always fits and always lines up with the sections; where half
+# the column is too narrow to read, one to a row. The breakpoints come from the
 # column's measured width with a scrollbar: the window less 97px up to 767,
 # 385px up to 1011 and 449px up to 1295, then 846px flat.
-# (suffix, width, column width it is shown at when one to a row)
-CARD_SIZES = (("", 414, 0), ("-394", 394, 0), ("-368", 368, 0), ("-340", 340, 0), ("-310", 310, 0),
-              ("-284", 284, 0), ("-480", 480, 577), ("-narrow", NARROW, 449))
+#
+# With GitHub set to dark by hand there is one image and one width for every
+# window (see SIZES). That is 415px, which fills a phone and makes pairs from a
+# 1279px window up; between the two, cards are one to a row.
+# (suffix, width, in a pair, width to show it at without the README's own)
+CARD_SIZES = (("", 423, True, 0), ("-small", 320, True, 0), ("-mid", MID, False, 577), ("-narrow", NARROW, False, 449))
 
 
-def project_svg(t: dict, index: int, name: str, about: str, art, repo: dict | None,
-                width: int = 414, shown: int = 0) -> str:
-    """A card: number, facts, drawing, name, description. In a pair (no
-    `shown`) the card keeps an 8px gutter on the side facing the other one;
-    every card of a size is the same height, so a row lines up."""
-    pair = not shown
+def card_top(t: dict, index: int, opens: str, repo: dict | None, width: float) -> str:
+    """A card's first line: rule, number, facts, and what a click opens."""
+    out = [f'<rect width="{width}" height="1.5" fill="{t["ink"]}"/>',
+           text(0, 22, f"{index:02d}", DISPLAY, 13, t["ink"], tabular=True)]
+    facts = [SHORT_NAMES.get(repo["language"], repo["language"])] if repo and repo.get("language") else []
+    stars = repo.get("stargazers_count", 0) if repo else 0
+    if stars:
+        facts.append(f"{stars} star" + ("" if stars == 1 else "s"))
+    out.append(text(28, 22, " · ".join(facts), TEXT, 13, t["quiet"]))
+    out.append(text(width - 15, 22, opens, DISPLAY, 13, t["ink"], anchor="end"))
+    ax, ay, a = width - 1, 12.5, 8
+    out.append(f'<path d="M{ax - a} {ay + a}L{ax} {ay}M{ax - a * 0.65:.1f} {ay}H{ax}V{ay + a * 0.65:.1f}" fill="none" '
+               f'stroke="{t["red"]}" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"/>')
+    return "".join(out)
+
+
+def feature_svg(t: dict, index: int, name: str, about: str, art, opens: str, repo: dict | None, width: int = WIDE) -> str:
+    """A card across the full width: drawing, then name and description, side by side if there is room."""
+    body = [card_top(t, index, opens, repo, width)]
+    if width >= WIDE:
+        art_w, art_h, x = 480, 158, 524
+        size, lead, name_y = 15, 22, 72
+        height = 40 + art_h + 22
+    else:
+        art_w, art_h, x = width, 150 if width >= MID else 134, 0
+        size, lead, name_y = 15, 21, 40 + art_h + 40
+    lines = wrap(about, TEXT, size, width - x)
+    body.append(art(t, 0, 40, art_w, art_h, index - 1))
+    body.append(text(x - 1, name_y, name, DISPLAY, fitted(name, DISPLAY, 32 if width >= WIDE else 26, width - x), t["ink"]))
+    for i, line in enumerate(lines):
+        body.append(text(x, name_y + 30 + i * lead, line, TEXT, size, t["quiet"]))
+    if width < WIDE:
+        height = name_y + 30 + (len(lines) - 1) * lead + 18
+    return svg(width, height, f"{name}: {about}", "".join(body))
+
+
+def project_svg(t: dict, index: int, name: str, about: str, art, opens: str, repo: dict | None,
+                width: int = 423, pair: bool = True, shown: int = 0) -> str:
+    """A card: number, facts, drawing, name, description. In a pair the
+    card keeps an 8px gutter on the side facing the other one; every card of a
+    size is the same height, so a row lines up."""
     inner = width - 8 if pair else width
     x = 8 if pair and index % 2 == 0 else 0
     small = inner < 340
@@ -1563,23 +1661,15 @@ def project_svg(t: dict, index: int, name: str, about: str, art, repo: dict | No
     size, lead = ((13, 19) if small else (14, 20)) if pair else (15, 21)
     fit = lambda n: min(20 if small else 24, (20 if small else 24) * inner / DISPLAY.width(n, 24 if not small else 20))
     lines_of = lambda about: wrap(about, TEXT, size, inner)[:3]
-    most = max(len(lines_of(a)) for _, a, _ in PROJECTS)
-    body = [f'<g transform="translate({x} 0)">', f'<rect width="{inner}" height="1.5" fill="{t["ink"]}"/>',
-            text(0, 22, f"{index:02d}", DISPLAY, 13, t["ink"], tabular=True)]
-    if repo:
-        facts = [repo["language"]] if repo.get("language") else []
-        stars = repo.get("stargazers_count", 0)
-        if stars:
-            facts.append(f"{stars} star" + ("" if stars == 1 else "s"))
-        if facts:
-            body.append(text(inner, 22, " · ".join(facts), TEXT, 12.5, t["quiet"], anchor="end"))
+    most = max(len(lines_of(a)) for _, a, *_ in PROJECTS)
+    body = [f'<g transform="translate({x} 0)">', card_top(t, index, opens, repo, inner)]
     body.append(art(t, 0, 42, inner, art_h, index - 1))
     body.append(text(-1, name_y, name, DISPLAY, fit(name), t["ink"]))
     lines = lines_of(about)
     for i, line in enumerate(lines):
         body.append(text(0, name_y + 26 + i * lead, line, TEXT, size, t["quiet"]))
     body.append("</g>")
-    height = name_y + 26 + ((most if pair else len(lines)) - 1) * lead + 32
+    height = name_y + 26 + ((most if pair else len(lines)) - 1) * lead + 18
     return svg(width, height, f"{name}: {about}", "".join(body), shown=shown)
 
 
@@ -1602,10 +1692,14 @@ def render(data: dict) -> dict[Path, str]:
                 gap = 0 if i == len(LINKS) - 1 else gap
                 images[f"link-{label.lower().replace(' ', '-')}{size}-{name}"] = link_svg(
                     theme, i, label, sub, kind, w, gap, h, layout)
-        for i, (repo, about, art) in enumerate(PROJECTS):
-            for size, width, shown in CARD_SIZES:
+        for i, (repo, about, art, opens) in enumerate(FEATURES):
+            for width, size in SIZES:
+                images[f"project-{repo.lower()}{size}-{name}"] = feature_svg(
+                    theme, i + 1, repo, about, art, opens, by_name.get(repo.lower()), width)
+        for i, (repo, about, art, opens) in enumerate(PROJECTS, len(FEATURES)):
+            for size, width, pair, shown in CARD_SIZES:
                 images[f"project-{repo.lower()}{size}-{name}"] = project_svg(
-                    theme, i + 1, repo, about, art, by_name.get(repo.lower()), width, shown)
+                    theme, i + 1, repo, about, art, opens, by_name.get(repo.lower()), width, pair, shown)
     return {ASSETS / f"{key}.svg": content for key, content in images.items()}
 
 
