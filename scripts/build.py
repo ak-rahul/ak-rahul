@@ -1480,43 +1480,71 @@ def art_sarcasm(t, x, y, w, h, turn):
     return "".join(out)
 
 
-def art_kanban(t, x, y, w, h, turn):
-    """A board in use. Scene: a card moves from Doing to Done."""
-    columns = (("To do", 3), ("Doing", 1), ("Done", 3))
-    col_w = min(124, (w - 16) / 3)
-    gap = (w - col_w * 3) / 2
-    out = []
-    for i, (title, count) in enumerate(columns):
-        cx = x + i * (col_w + gap)
-        out.append(text(cx, y + 12, title, DISPLAY, 14, t["ink"]))
-        out.append(text(cx + col_w, y + 12, str(count), TEXT, 13, t["quiet"], anchor="end"))
-        out.append(f'<rect x="{cx}" y="{y + 20}" width="{col_w}" height="1.5" fill="{t["ink"]}"/>')
-        for k in range(count - (1 if i == 2 else 0)):
-            cy = y + 30 + k * 34
-            out.append(f'<rect x="{cx}" y="{cy}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["mark"]}"/>')
-            out.append(f'<rect x="{cx + 9}" y="{cy + 9}" width="{col_w * (0.62 - 0.12 * ((i + k) % 3)):.1f}" height="4" rx="2" fill="{t["mark"]}"/>')
-            out.append(f'<rect x="{cx + 9}" y="{cy + 17}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/>')
-    # The card that just moved rests in Done; the scene replays the move from
-    # its old place in Doing.
-    cx, cy = x + 2 * (col_w + gap), y + 30 + 2 * 34
-    dx, dy = col_w + gap, 34
-    out.append(
-        f'<g class="move"><rect x="{cx}" y="{cy}" width="{col_w}" height="28" rx="3" fill="{t["page"]}" stroke="{t["red"]}" stroke-width="1.5"/>'
-        f'<rect x="{cx + 9}" y="{cy + 9}" width="{col_w * 0.55:.1f}" height="4" rx="2" fill="{t["red"]}"/>'
-        f'<rect x="{cx + 9}" y="{cy + 17}" width="{col_w * 0.3:.1f}" height="3" rx="1.5" fill="{t["rule"]}"/></g>'
-    )
-    a = ACT * 100
-    out.append("<style>.move{transform-box:fill-box;transform-origin:center}" + turn_css(
-        "move", turn,
-        # fade from Done, appear in Doing, lift, glide over, set down, settle
-        f"0%,{a:.1f}%,100%{{transform:none;opacity:1}}"
-        f"{a * .1:.1f}%{{transform:scale(.96);opacity:0}}"
-        f"{a * .13:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px) scale(.96);opacity:0}}"
-        f"{a * .25:.1f}%{{transform:translate(-{dx:.0f}px,-{dy}px);opacity:1}}"
-        f"{a * .36:.1f}%{{transform:translate(-{dx - 4:.0f}px,-{dy + 5}px) rotate(-3deg) scale(1.03)}}"
-        f"{a * .76:.1f}%{{transform:translate(0,-5px) rotate(1.5deg) scale(1.03)}}"
-        f"{a * .88:.1f}%{{transform:translate(0,1px) scale(.995)}}",
-    ) + "</style>")
+def art_orbit(t, x, y, w, h, turn):
+    """The Earth among its satellites, one of them picked out. Scene: it goes once round."""
+    rng = random.Random(4)
+    cx, cy, r = x + w * 0.44, y + h / 2, h * 0.4
+    # The globe seen from 22 degrees north, leaning a little: point for a latitude and longitude.
+    north, lean = math.radians(22), math.radians(-14)
+
+    def globe(lat, lon):
+        lat, lon = math.radians(lat), math.radians(lon)
+        px, py = math.cos(lat) * math.sin(lon), math.cos(north) * math.sin(lat) - math.sin(north) * math.cos(lat) * math.cos(lon)
+        near = math.sin(north) * math.sin(lat) + math.cos(north) * math.cos(lat) * math.cos(lon)
+        return cx + r * (px * math.cos(lean) + py * math.sin(lean)), cy - r * (py * math.cos(lean) - px * math.sin(lean)), near
+
+    def line(points):  # the parts of a line on the near side
+        d, pen = "", False
+        for px, py, near in points:
+            if near >= 0:
+                d += f"{'L' if pen else 'M'}{px:.1f} {py:.1f}"
+            pen = near >= 0
+        return d
+
+    grid = "".join(line(globe(lat, lon) for lon in range(-180, 181, 6)) for lat in (-60, -30, 0, 30, 60))
+    grid += "".join(line(globe(lat, lon) for lat in range(-90, 91, 6)) for lon in range(-180, 180, 30))
+    # The orbit: an ellipse round the globe, its lower half in front. Angles run clockwise from the right.
+    rx, ry, tilt = w * 0.34, h * 0.27, math.radians(-13)
+
+    def orbit(a):
+        ex, ey = rx * math.cos(a), ry * math.sin(a)
+        return cx + ex * math.cos(tilt) - ey * math.sin(tilt), cy + ex * math.sin(tilt) + ey * math.cos(tilt)
+
+    half = lambda a, b: "M" + "L".join(f"{px:.1f} {py:.1f}" for px, py in (orbit(a + (b - a) * k / 40) for k in range(41)))
+    rest = math.radians(18)
+    sx, sy = orbit(rest)
+    others = []
+    while len(others) < 84:
+        px, py = cx + rng.gauss(0, w * 0.25), y + 3 + rng.random() * (h - 6)
+        clear = not (sx - 10 < px < sx + 48 and sy - 14 < py < sy + 14)
+        if x + 2 < px < x + w - 2 and clear:
+            others.append(f'<circle cx="{px:.1f}" cy="{py:.1f}" r="{rng.choice((1.1, 1.4, 1.7))}" '
+                          f'fill="{t["teal"] if rng.random() < 0.14 else t["mark"]}"/>')
+    dot = f'<circle cx="{sx:.1f}" cy="{sy:.1f}" r="5" fill="{t["red"]}" stroke="{t["page"]}" stroke-width="2"/>'
+    out = [
+        f'<path d="{half(math.pi, 2 * math.pi)}" fill="none" stroke="{t["red"]}" stroke-width="1.5" stroke-opacity=".5"/>',
+        f'<g class="orbit">{dot}</g>',  # passes behind the globe
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{t["page"]}"/>',
+        f'<circle cx="{cx:.1f}" cy="{cy:.1f}" r="{r:.1f}" fill="{t["empty"]}" stroke="{t["ink"]}" stroke-width="1.5"/>',
+        f'<path d="{grid}" fill="none" stroke="{t["mark"]}" stroke-width=".8" stroke-opacity=".75"/>',
+        *others,
+        f'<path d="{half(0, math.pi)}" fill="none" stroke="{t["red"]}" stroke-width="1.8"/>',
+        f'<g class="front"><g class="orbit">{dot}</g></g>',  # and in front of it
+        f'<g class="name">{text(sx + 11, sy + 5, "ISS", DISPLAY, 14, t["ink"], halo=t["page"])}</g>',
+    ]
+    # Scene: round once, slow to start and to stop. The dot in front shows only on the near half.
+    a, steps, hide, show = ACT * 100, 36, 0.0, 0.0
+    frames = []
+    for k in range(steps + 1):
+        u = k / steps
+        angle = rest + 2 * math.pi * u * u * (3 - 2 * u)
+        px, py = orbit(angle)
+        frames.append(f"{a * u:.1f}%{{transform:translate({px - sx:.1f}px,{py - sy:.1f}px)}}")
+        hide = a * u if angle <= math.pi else hide
+        show = a * u if angle <= 2 * math.pi else show
+    out.append("<style>" + turn_css("orbit", turn, "".join(frames) + "100%{transform:none}", "linear")
+               + turn_css("front", turn, f"0%,{hide:.1f}%{{opacity:1}}{hide + .1:.1f}%,{show:.1f}%{{opacity:0}}{show + .1:.1f}%,100%{{opacity:1}}", "linear")
+               + turn_css("name", turn, f"0%{{opacity:1}}3%,{a:.1f}%{{opacity:0}}{a + 4:.1f}%,100%{{opacity:1}}", "linear") + "</style>")
     return "".join(out)
 
 
@@ -1592,7 +1620,7 @@ FEATURES = [  # across the full width
 ]
 PROJECTS = [  # in pairs
     ("totally-not-sarcastic", "Context-aware sarcasm detection with RoBERTa, trained on Reddit and live on Hugging Face.", art_sarcasm, "Live demo"),
-    ("kanban-task-manager", "Real-time Kanban boards with authentication, built on Next.js and Supabase.", art_kanban, "Code"),
+    ("ephemeris", "Follows about 17,000 satellites on a live 3D Earth and shows which ones pass over you tonight.", art_orbit, "Code"),
     ("KrishiSight", "Forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM.", art_prices, "Code"),
     ("Steganography-Project", "Hides messages in image pixels (LSB, PVD) with AES-256 and built-in steganalysis.", art_pixels, "Code"),
 ]
