@@ -860,10 +860,11 @@ def languages_svg(t: dict, data: dict, width: int = WIDE) -> str:
     # language is red, the second green, the rest shades of ink that fade
     # with rank. A key beneath names each, so no one has to tell shades apart.
     shades = [(t["red"], 1), (t["teal"], 1)] + [(t["ink"], o) for o in (0.6, 0.4, 0.25, 0.13)]
-    per_column = 2 if width >= WIDE else 4
-    columns_of = 100 // per_column
+    # With room, squares left and key right, on the columns of the project cards.
+    columns_of, per_column = 25, 4
     gap = 3 if width < MID else 4
-    step = (width + gap) / columns_of
+    beside = width >= WIDE
+    step = ((422 if beside else width) + gap) / columns_of
     cell = step - gap
     whole = [size * 100 / total for _, size in rows]
     squares = [int(w) for w in whole]
@@ -878,21 +879,23 @@ def languages_svg(t: dict, data: dict, width: int = WIDE) -> str:
             body.append(f'<rect class="sg" style="animation-delay:{0.2 + c * 0.75 / columns_of:.2f}s" x="{c * step:.1f}" '
                         f'y="{grid_y + r * step:.1f}" width="{cell:.1f}" height="{cell:.1f}" rx="{cell * 0.2:.1f}" '
                         f'fill="{colour}" fill-opacity="{opacity}"/>')
-    key_y = grid_y + per_column * step - gap + 34
-    columns = 6 if width >= WIDE else 3 if width >= MID else 2
-    col = width / columns
+    grid_h = per_column * step - gap
+    columns = 3 if MID <= width < WIDE else 2
     per_col = math.ceil(len(rows) / columns)
+    # Beside the squares, the key's first and last rows meet their top and bottom.
+    key_x, key_y, lead = (438, grid_y + 10, (grid_h - 10) / 2) if beside else (0, grid_y + grid_h + 34, 28)
+    col = (width - key_x) / columns
     for i, (name, size) in enumerate(rows):
         colour, opacity = shades[i]
-        kx, ky = (i // per_col) * col, key_y + (i % per_col) * 28
-        body.append(f'<rect x="{kx:.1f}" y="{ky - 10}" width="10" height="10" rx="2" fill="{colour}" fill-opacity="{opacity}"/>')
+        kx, ky = key_x + (i // per_col) * col, key_y + (i % per_col) * lead
+        body.append(f'<rect x="{kx:.1f}" y="{ky - 10:.1f}" width="10" height="10" rx="2" fill="{colour}" fill-opacity="{opacity}"/>')
         right = kx + col - (0 if i // per_col == columns - 1 else 20)
         share = percent(size / total)
         room = right - kx - 18 - TEXT.width(share, 14) - 8
         body.append(text(kx + 18, ky, clipped(name, TEXT, 14, room), TEXT, 14, t["ink"]))
         body.append(text(right, ky, share, TEXT, 14, t["ink"], anchor="end", tabular=True))
 
-    height = key_y + (per_col - 1) * 28 + 16
+    height = (grid_y + grid_h if beside else key_y + (per_col - 1) * lead) + 16
     shares = ", ".join(f"{name} {percent(size / total)}" for name, size in rows)
     return svg(width, round(height), f"Share of code across my repositories: {shares}", "".join(body), APPEAR)
 
