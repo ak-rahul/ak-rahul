@@ -7,9 +7,8 @@ each at three widths (860, -mid 540 and -narrow 360; see SIZES and CARD_SIZES).
   link-<name>-*.svg     one tile per link: portfolio, LinkedIn, Hugging Face, Kaggle, email
   project-<repo>-*.svg  one card per project, each with its own drawing: two
                         across the full width, the rest in pairs
-  streaks-*.svg         active days by month, longest and current streak (while they
-                        are the same one, one ring and my week day by day), and
-                        commits, merged pull requests and repositories year by year
+  streaks-*.svg         active days by month, longest and current streak, and commits,
+                        merged pull requests and repositories year by year
   stack-*.svg           the tools I work with
   languages-*.svg       share of code by language, as 100 squares
 
@@ -1033,20 +1032,6 @@ def day_ring(t, cx, cy, r, sw, total, filled, colour, delay):
     return "".join(out)
 
 
-def week_bars(t, cx, cy, size, totals, delay):
-    """A column for each day of the week, Monday first, the tallest in red."""
-    gap, foot = size * 0.045, 18
-    w, most = (size - 6 * gap) / 7, max(totals) or 1
-    left, base = cx - size / 2, cy + size / 2 - foot
-    out = []
-    for k, n in enumerate(totals):
-        x, h, top = left + k * (w + gap), max((size - foot) * n / most, 2), n == most
-        out.append(f'<rect class="gb" style="animation-delay:{delay + k * 0.06:.2f}s" x="{x:.1f}" y="{base - h:.1f}" '
-                   f'width="{w:.1f}" height="{h:.1f}" rx="{min(3, w / 4):.1f}" fill="{t["red" if top else "mark"]}"/>')
-        out.append(text(x + w / 2, cy + size / 2 - 2, "MTWTFSS"[k], TEXT, 12, t["ink" if top else "quiet"], anchor="middle"))
-    return "".join(out)
-
-
 def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
     """`days` summed over each of the last twelve months, this one last."""
     last = max(days) if days else date.today()
@@ -1064,35 +1049,28 @@ def last_months(days: dict[date, int]) -> list[tuple[date, int]]:
 
 def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
     """Three figures: days active over the last twelve months, by month; the
-    longest streak since I joined; the current one (a mark per day). While the
-    current streak is the longest they are one ring, and the third figure is
-    contributions by day of the week. Then commits, merged pull requests and
-    repositories, all time and year by year."""
+    longest streak since I joined; the current one (a mark per day). The last
+    two always both show, even while they are the same streak. Then commits,
+    merged pull requests and repositories, all time and year by year."""
     days = year_of_days(data)
     s, months = streaks(days), last_months({d: int(n > 0) for d, n in days.items()})
     best, best_from, best_to = record(data, s)
     now, now_from = s["now"]
     plural = lambda n: "day" if n == 1 else "days"
     busiest, most = max(months, key=lambda kv: kv[1])
-    record_now = now > 0 and now >= best
     if not now:
         current = [f"last active {day_month(s['last'])}"] if s["last"] else ["none yet"]
-    elif record_now:
+    elif now >= best:
         current = [f"since {day_month(now_from)}", "my longest yet"]
     else:
         current = [f"since {day_month(now_from)}", f"{best - now + 1} more to a new best"]
-    week = [sum(n for d, n in days.items() if d.weekday() == k) for k in range(7)]
-    favourite = ("Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday")[week.index(max(week))]
     figures = [
         ("Active days", f"{s['active']:,}", "",
-         ["in the last year"] + ([f"most in {busiest:%B}"] if most else []))]
-    if record_now:
-        figures += [("Current streak", str(now), plural(now), current),
-                    ("By weekday", "", "", ["contributions", f"most on {favourite}s"])]
-    else:
-        figures += [("Longest streak", str(best), plural(best),
-                     [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
-                    ("Current streak", str(now), plural(now), current)]
+         ["in the last year"] + ([f"most in {busiest:%B}"] if most else [])),
+        ("Longest streak", str(best), plural(best),
+         [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
+        ("Current streak", str(now), plural(now), current),
+    ]
     deepest = max(len(lines) for *_, lines in figures)
     body = section(t, "Streaks", "The last twelve months, and my longest ever", width)
     top = 88
@@ -1115,13 +1093,11 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
         if i == 0:
             drawn, inside = month_dial(t, cx, cy, r, sw, months, delay)
             room = 2 * inside - 4
-        elif title == "By weekday":
-            drawn, room = week_bars(t, cx, cy, 2 * r + sw, week, delay), 0
         else:  # the current streak is cut into as many days as the longest, so they compare day for day
             longest = title == "Longest streak"
             drawn = day_ring(t, cx, cy, r, sw, best, best if longest else now, t["teal" if longest else "red"], delay)
             room = 2 * r - 2 * sw
-        body.append(drawn + (centre_figure(t, cx, cy, room, value, unit) if room else ""))
+        body.append(drawn + centre_figure(t, cx, cy, room, value, unit))
         ty = cy + r + sw / 2 + 30 if anchor == "middle" else cy - 10 - (len(lines) - 1) * 9
         body.append(text(tx, ty, title, DISPLAY, 17 if width < WIDE else 16, t["ink"], anchor=anchor))
         for k, line in enumerate(lines):
