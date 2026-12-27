@@ -209,6 +209,8 @@ SECTION_TOP = 24  # air above each section's rule, so images stack with an even 
 # width, so nothing depends on two images fitting side by side. The README
 # picks the width nearest the column (GitHub's column is 278-846px, depending
 # on the window), which keeps every image within about 0.75-1.3x its size.
+# The desktop dark <source> comes first: for viewers who set GitHub to dark by
+# hand, its script makes every dark <source> match, so they get the first one.
 WIDE, MID, NARROW = 860, 540, 360
 SIZES = ((WIDE, ""), (MID, "-mid"), (NARROW, "-narrow"))
 
@@ -1103,7 +1105,7 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
             room = 2 * r - 2 * sw
         body.append(drawn + centre_figure(t, cx, cy, room, value, unit))
         ty = cy + r + sw / 2 + 30 if anchor == "middle" else cy - 10 - (len(lines) - 1) * 9
-        body.append(text(tx, ty, title, DISPLAY, 17 if width < WIDE else 18, t["ink"], anchor=anchor))
+        body.append(text(tx, ty, title, DISPLAY, 17 if width < WIDE else 16, t["ink"], anchor=anchor))
         for k, line in enumerate(lines):
             body.append(text(tx, ty + 22 + k * 19, line, TEXT, 13, t["quiet"], anchor=anchor, tabular=True))
 
@@ -1538,6 +1540,10 @@ PROJECTS = [
 
 # Card sizes. Cards sit two to a row wherever the README column has room,
 # sized so a pair always fits it; on narrow columns one to a row, filling it.
+# In the README a pair has no space or line break between its two cards (it
+# would take 4px the row does not have), and the breakpoints come from the
+# column's measured width with a scrollbar: the window less 97px up to 767,
+# 385px up to 1011 and 449px up to 1295, then 846px flat.
 # (suffix, width, column width it is shown at when one to a row)
 CARD_SIZES = (("", 414, 0), ("-394", 394, 0), ("-368", 368, 0), ("-340", 340, 0), ("-310", 310, 0),
               ("-284", 284, 0), ("-480", 480, 577), ("-narrow", NARROW, 449))
