@@ -29,7 +29,10 @@ Built to run unattended. Requests are retried through network errors, server
 errors and rate limits. Each part of the data (account, languages, yearly
 counts, calendar) is checked for sense, and one that fails or looks wrong is
 taken from the last good build, kept in assets/data.json, with a warning on
-the run's page. Every image is made and checked (well-formed, no NaN, every
+the run's page. A total that halves is doubted for a week, then believed. A
+part that keeps failing for three days turns the run red, once the images are
+published (`--health`, the workflow's last step), so GitHub sends an email
+rather than old figures standing unnoticed. Every image is made and checked (well-formed, no NaN, every
 one the README uses) before any is written; if anything is wrong the build
 stops and yesterday's images stay up.
 
@@ -325,6 +328,9 @@ def pages(path: str) -> list:
         page += 1
 
 
+DOUBT_DAYS, ALARM_DAYS = 7, 3
+
+
 def fetch(last: dict) -> dict:
     """Everything the images need from GitHub, in parts. A part that fails,
     or comes back implausible, is taken from the last good build instead
@@ -332,19 +338,27 @@ def fetch(last: dict) -> dict:
     figures, not broken ones. With nothing to fall back on the build stops,
     and the images stay as they were."""
     data: dict = {}
+    today, since, stale = date.today(), last.get("stale") or {}, {}  # stale: what is failing, and from which day
 
-    def part(keys: tuple, produce, plausible) -> None:
+    def part(keys: tuple, produce, sound, steady=lambda value: True) -> None:
+        """`sound`: whether a result can be right at all. `steady`: whether it
+        is in line with the last one; if not it is doubted, but only for a week."""
+        first = since.get(keys[0], today.isoformat())
         try:
             value = produce()
-            if plausible(value):
-                data.update(value)
-                return
-            problem = "an implausible result"
+            if sound(value):
+                if steady(value) or (today - date.fromisoformat(first)).days >= DOUBT_DAYS:
+                    data.update(value)
+                    return
+                problem = "far below the last good build's"
+            else:
+                problem = "an implausible result"
         except Exception as error:  # any failure: the fallback is the same
             problem = f"{type(error).__name__}: {error}"
         if all(key in last for key in keys):
             warn(f"{', '.join(keys)}: {problem}; keeping the last good build's")
             data.update({key: last[key] for key in keys})
+            stale[keys[0]] = first
         else:
             raise SystemExit(f"{', '.join(keys)}: {problem}, and no earlier data to fall back on")
 
@@ -354,7 +368,7 @@ def fetch(last: dict) -> dict:
         user = api(f"/users/{USER}")
         repos = pages(f"/users/{USER}/repos?type=owner")  # public ones only, whatever the token
         public[:] = repos
-        keep = ("name", "html_url", "description", "language", "created_at", "pushed_at", "stargazers_count")
+        keep = ("name", "html_url", "description", "language", "created_at", "pushed_at")
         return {
             # every public repository, forks and archived ones too: the number GitHub shows
             "user": {"followers": user["followers"], "created_at": user["created_at"],
@@ -396,7 +410,7 @@ def fetch(last: dict) -> dict:
         return all(sum(value["history"][k].values()) >= sum(before.get(k, {}).values()) / 2
                    for k in value["history"])
 
-    part(("history", "private"), counts, believable)
+    part(("history", "private"), counts, lambda v: sum(v["history"]["repositories"].values()) > 0, believable)
 
     def contributions() -> dict:
         try:
@@ -412,11 +426,10 @@ def fetch(last: dict) -> dict:
         days = sorted(value["calendar"])
         if len(days) < 360:
             return False
-        end = date.fromisoformat(days[-1])
-        quiet = not sum(value["calendar"].values()) and sum((last.get("calendar") or {}).values())
-        return abs((date.today() - end).days) <= 2 and not quiet
+        return abs((date.today() - date.fromisoformat(days[-1])).days) <= 2
 
-    part(("calendar",), contributions, recent)
+    part(("calendar",), contributions, recent,
+         lambda v: sum(v["calendar"].values()) or not sum((last.get("calendar") or {}).values()))
 
     def longest() -> dict:
         joined = date.fromisoformat(data["user"]["created_at"][:10])
@@ -425,9 +438,10 @@ def fetch(last: dict) -> dict:
         missing = (date.today() - joined).days + 1 - len(days)
         if missing > 7:
             raise RuntimeError(f"{missing} days missing since {joined}")
-        n, start, end = streaks({date.fromisoformat(d): v for d, v in days.items()})["best"]
-        return {"best_streak": {"days": n, "from": start and start.isoformat(),
-                                "to": end and end.isoformat(), "since": joined.isoformat()}}
+        s = streaks({date.fromisoformat(d): v for d, v in days.items()})
+        (n, start, end), (_, running) = s["best"], s["now"]
+        return {"best_streak": {"days": n, "from": start and start.isoformat(), "to": end and end.isoformat(),
+                                "running_from": running and running.isoformat(), "since": joined.isoformat()}}
 
     def kept(value: dict) -> bool:
         """A record can only grow, short of a repository deleted: half of
@@ -435,10 +449,21 @@ def fetch(last: dict) -> dict:
         return value["best_streak"]["days"] >= (last.get("best_streak") or {}).get("days", 0) / 2
 
     try:
-        part(("best_streak",), longest, kept)
+        part(("best_streak",), longest, lambda v: True, kept)
     except SystemExit as error:  # nothing to fall back on: not worth stopping the build for
         warn(f"{error}; the longest streak shown is the last year's")
+    if REFUSED:
+        stale["PROFILE_TOKEN"] = since.get("PROFILE_TOKEN", today.isoformat())
+    if stale:
+        data["stale"] = stale
     return data
+
+
+def health(data: dict) -> list[str]:
+    """What has been failing for days on end, and so needs me."""
+    days = {name: (date.today() - date.fromisoformat(day)).days for name, day in (data.get("stale") or {}).items()}
+    return [f"{name} has failed for {n} days" + (": renew the PROFILE_TOKEN secret" if name == "PROFILE_TOKEN" else "")
+            for name, n in days.items() if n >= ALARM_DAYS]
 
 
 def history(joined: int, repos: list[dict]) -> dict:
@@ -540,7 +565,11 @@ def scraped_calendar(span: str = "") -> dict[str, int]:
 
 
 def load_data(argv: list[str]) -> dict:
-    last = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
+    try:
+        last = json.loads(CACHE.read_text(encoding="utf-8")) if CACHE.exists() else {}
+    except ValueError as error:  # damaged, by a bad merge say: this build makes a new one
+        warn(f"{CACHE.name} cannot be read ({error}); starting afresh")
+        last = {}
     if "--data" in argv:
         path = Path(argv[argv.index("--data") + 1])
         if path.exists():
@@ -847,11 +876,11 @@ def languages_svg(t: dict, data: dict, width: int = WIDE) -> str:
     if ranked[5:]:
         rows.append(("Other", sum(size for _, size in ranked[5:])))
 
-    note = "Share of code across my repositories, a square per percent"
+    note = "Across my repositories, a square per percent"
     if width >= WIDE:
-        body, grid_y = section(t, "Languages", note, width), 88
+        body, grid_y = section(t, "Code by language", note, width), 88
     else:  # no room beside the title
-        body, sub = section(t, "Languages", width=width), wrap(note, TEXT, 14, width)
+        body, sub = section(t, "Code by language", width=width), wrap(note, TEXT, 14, width)
         body += [text(0, 84 + k * 18, line, TEXT, 14, t["quiet"]) for k, line in enumerate(sub)]
         grid_y = 104 + (len(sub) - 1) * 18
     # A hundred squares, one per percent, like the days in the header: filled
@@ -938,6 +967,17 @@ def record(data: dict, s: dict) -> tuple:
     if ever.get("days", 0) > s["best"][0]:
         return ever["days"], date.fromisoformat(ever["from"]), date.fromisoformat(ever["to"])
     return s["best"]
+
+
+def current(data: dict, s: dict, days: dict[date, int]) -> tuple:
+    """The current streak. The calendar holds a year; one that fills it began
+    earlier, on the day the all-time count found."""
+    n, start = s["now"]
+    began = (data.get("best_streak") or {}).get("running_from")
+    if n and began and start == min(days) and date.fromisoformat(began) < start:
+        earlier = date.fromisoformat(began)
+        return n + (start - earlier).days, earlier
+    return n, start
 
 
 def day_month(d: date, year: bool = False) -> str:
@@ -1055,21 +1095,23 @@ def streak_svg(t: dict, data: dict, width: int = WIDE) -> str:
     days = year_of_days(data)
     s, months = streaks(days), last_months({d: int(n > 0) for d, n in days.items()})
     best, best_from, best_to = record(data, s)
-    now, now_from = s["now"]
+    now, now_from = current(data, s, days)
+    if now > best:  # the all-time count can be a day behind
+        best, best_from, best_to = now, now_from, now_from + timedelta(days=now - 1)
     plural = lambda n: "day" if n == 1 else "days"
     busiest, most = max(months, key=lambda kv: kv[1])
     if not now:
-        current = [f"last active {day_month(s['last'])}"] if s["last"] else ["none yet"]
+        lately = [f"last active {day_month(s['last'])}"] if s["last"] else ["none yet"]
     elif now >= best:
-        current = [f"since {day_month(now_from)}", "my longest yet"]
+        lately = [f"since {day_month(now_from, now >= 365)}", "my longest yet"]
     else:
-        current = [f"since {day_month(now_from)}", f"{best - now + 1} more to a new best"]
+        lately = [f"since {day_month(now_from, now >= 365)}", f"{best - now + 1} more to a new best"]
     figures = [
         ("Active days", f"{s['active']:,}", "",
          ["in the last year"] + ([f"most in {busiest:%B}"] if most else [])),
         ("Longest streak", str(best), plural(best),
          [date_range(best_from, best_to), "since I joined GitHub"] if best else ["none yet"]),
-        ("Current streak", str(now), plural(now), current),
+        ("Current streak", str(now), plural(now), lately),
     ]
     deepest = max(len(lines) for *_, lines in figures)
     body = section(t, "Streaks", "The last twelve months, and my longest ever", width)
@@ -1535,36 +1577,31 @@ def art_prices(t, x, y, w, h, turn):
     ])
 
 
-def art_pixels(t, x, y, w, h, turn):
-    """Image pixels; the marked ones carry a hidden bit. Scene: a steganalysis pass finds them."""
-    rng = random.Random(5)
-    cell, step = 14, 16
-    cols, rows = int((w + 2) // step), int((h + 2) // step)
-    ox = x + (w - (cols * step - 2)) / 2
-    span = cols * step - 2
-    out, bits = [], []
-    for r in range(rows):
-        for c in range(cols):
-            px, py = ox + c * step, y + r * step
-            shade = 0.12 + 0.5 * (0.5 + 0.5 * math.sin(c / 4 + r / 3)) * rng.uniform(0.6, 1)
-            out.append(f'<rect x="{px:.1f}" y="{py}" width="{cell}" height="{cell}" rx="1.5" fill="{t["mark"]}" fill-opacity="{shade:.2f}"/>')
-            if rng.random() < 0.07:
-                bits.append((px, py))
-    sweep = CYCLE * ACT * 0.8
-    for px, py in bits:  # each bit flares as the scan line crosses it
-        delay = LEAD + (px - ox) / span * sweep
-        out.append(f'<rect x="{px - 1:.1f}" y="{py - 1}" width="{cell + 2}" height="{cell + 2}" rx="2" fill="none" stroke="{t["red"]}" stroke-width="1.5" '
-                   f'class="moving" opacity="0"><animate attributeName="opacity" values="0;1;0;0" keyTimes="0;.012;.09;1" '
-                   f'calcMode="spline" keySplines=".2 .8 .3 1;.4 0 .2 1;0 0 1 1" '
-                   f'dur="{CYCLE}s" begin="{delay:.2f}s" repeatCount="indefinite"/></rect>')
-        out.append(f'<circle cx="{px + cell / 2:.1f}" cy="{py + cell / 2}" r="3" fill="{t["red"]}"/>')
-    out.append(
-        f'<rect class="moving" x="{ox - 1:.1f}" y="{y - 4}" width="2" height="{rows * step + 6}" fill="{t["red"]}" opacity="0">'
-        f'<animate attributeName="x" values="{ox - 1:.1f};{ox + span:.1f};{ox + span:.1f}" keyTimes="0;{ACT * .8:.3f};1" '
-        f'dur="{CYCLE}s" begin="{LEAD}s" repeatCount="indefinite"/>'
-        f'<animate attributeName="opacity" values="0;1;1;0;0" keyTimes="0;.012;{ACT * .8 - .012:.3f};{ACT * .8:.3f};1" '
-        f'dur="{CYCLE}s" begin="{LEAD}s" repeatCount="indefinite"/></rect>'
-    )
+def art_reviews(t, x, y, w, h, turn):
+    """Bad reviews, parcel on time against late: of all reviews, and of those
+    written once the parcel had come. Scene: the lines are drawn again."""
+    x0, x1 = x + 34, x + w - 42
+    at = lambda share: y + 16 + (62 - share) / 62 * (h - 34)
+    timing = f'begin="{LEAD}s" dur="{CYCLE}s" repeatCount="indefinite"'
+    reach = x1 - x0 + 12
+    out = [f'<line x1="{px}" y1="{y + 8}" x2="{px}" y2="{y + h - 16}" stroke="{t["mark"]}" stroke-dasharray="3 3"/>' for px in (x0, x1)]
+    out.append(f'<clipPath id="late"><rect x="{x0 - 6}" y="{y}" width="{reach:.1f}" height="{h}">'
+               f'<animate attributeName="width" values="{reach:.1f};0;0;{reach:.1f};{reach:.1f}" '
+               f'keyTimes="0;{ACT * .3:.3f};{ACT * .38:.3f};{ACT:.3f};1" calcMode="spline" '
+               f'keySplines=".55 0 .85 .4;0 0 1 1;.2 .6 .3 1;0 0 1 1" {timing}/></rect></clipPath><g clip-path="url(#late)">')
+    for share, colour in ((25, "ink"), (62, "red")):
+        out.append(f'<path d="M{x0} {at(9):.1f}L{x1} {at(share):.1f}" stroke="{t[colour]}" stroke-width="2"/>'
+                   f'<circle cx="{x1}" cy="{at(share):.1f}" r="4.5" fill="{t[colour]}"/>')
+    out.append(f'<circle cx="{x0}" cy="{at(9):.1f}" r="4.5" fill="{t["ink"]}"/></g>')
+    out += [
+        text(x0 - 10, at(9) + 5, "9%", TEXT, 14, t["ink"], anchor="end"),
+        text(x1 + 9, at(62) + 5, "62%", DISPLAY, 14, t["ink"]),
+        text(x1 + 9, at(25) + 5, "25%", TEXT, 14, t["ink"]),
+        text(x0 + 10, y + 18, "1–2 star reviews", TEXT, 13, t["quiet"]),
+        text(x1 - 10, at(25) + 26, "after the parcel came", TEXT, 13, t["quiet"], anchor="end", halo=t["page"]),
+        text(x0, y + h, "on time", TEXT, 13, t["quiet"], anchor="middle" if x0 - x > 24 else "start"),
+        text(x1, y + h, "late", TEXT, 13, t["quiet"], anchor="middle"),
+    ]
     return "".join(out)
 
 
@@ -1577,7 +1614,7 @@ PROJECTS = [  # in pairs
     ("totally-not-sarcastic", "Context-aware sarcasm detection with RoBERTa, trained on Reddit and live on Hugging Face.", art_sarcasm, "Live demo"),
     ("ephemeris", "Follows about 17,000 satellites on a live 3D Earth and shows which ones pass over you tonight.", art_orbit, "Code"),
     ("KrishiSight", "Forecasts Indian mandi prices with an ensemble of Random Forest, XGBoost and LightGBM.", art_prices, "Code"),
-    ("Steganography-Project", "Hides messages in image pixels (LSB, PVD) with AES-256 and built-in steganalysis.", art_pixels, "Code"),
+    ("olist-retention-analysis", "Why 98 of 100 shoppers never buy again: a delivery and retention study in SQL and Python.", art_reviews, "Code"),
 ]
 
 
@@ -1600,9 +1637,6 @@ def card_top(t: dict, index: int, opens: str, repo: dict | None, width: float) -
     out = [f'<rect width="{width}" height="1.5" fill="{t["ink"]}"/>',
            text(0, 22, f"{index:02d}", DISPLAY, 13, t["ink"], tabular=True)]
     facts = [SHORT_NAMES.get(repo["language"], repo["language"])] if repo and repo.get("language") else []
-    stars = repo.get("stargazers_count", 0) if repo else 0
-    if stars:
-        facts.append(f"{stars} star" + ("" if stars == 1 else "s"))
     out.append(text(28, 22, " · ".join(facts), TEXT, 13, t["quiet"]))
     out.append(text(width - 15, 22, opens, DISPLAY, 13, t["ink"], anchor="end"))
     ax, ay, a = width - 1, 12.5, 8
@@ -1709,7 +1743,7 @@ def summary(data: dict, updated: int, made: int) -> str:
     total = lambda key: f"{sum(history[key].values()):,}" if history.get(key) else "–"
     rows = [
         ("📅", "Contributions, last twelve months", f"{s['total']:,}"),
-        ("🔥", "Current streak / longest ever", f"{s['now'][0]} / {record(data, s)[0]} days"),
+        ("🔥", "Current streak / longest ever", f"{current(data, s, year_of_days(data))[0]} / {record(data, s)[0]} days"),
         ("📝", "Commits, all time", total("commits")),
         ("🔀", "Pull requests merged, all time", total("merged_prs")),
         ("📦", "Public repositories, all time", total("repositories")),
@@ -1736,6 +1770,9 @@ def write(path: Path, content: str) -> bool:
 
 
 def main() -> None:
+    if "--health" in sys.argv:
+        failing = health(json.loads(CACHE.read_text(encoding="utf-8")))
+        raise SystemExit("\n".join(failing) if failing else 0)
     data = load_data(sys.argv[1:])
     images = render(data)
     check(images)
