@@ -4,7 +4,7 @@ version = "0.1.0"
 description = "Draws the images in my GitHub profile README."
 requires-python = ">=3.12"
 dependencies = [
-    "fonttools==4.60.2",
+    "fonttools==4.69.1",
     "uharfbuzz==0.57.0",
 ]
 
