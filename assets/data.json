@@ -376,7 +376,8 @@
   "2026-12-29": 0,
   "2026-12-30": 6,
   "2026-12-31": 5,
-  "2027-01-01": 0
+  "2027-01-01": 5,
+  "2027-01-02": 0
  },
  "history": {
   "commits": {
@@ -385,7 +386,7 @@
    "2024": 145,
    "2025": 311,
    "2026": 550,
-   "2027": 0
+   "2027": 4
   },
   "merged_prs": {
    "2022": 0,
@@ -393,7 +394,7 @@
    "2024": 0,
    "2025": 0,
    "2026": 44,
-   "2027": 0
+   "2027": 1
   },
   "repositories": {
    "2022": 0,
@@ -408,12 +409,12 @@
   "Dockerfile": 2623,
   "Java": 142301,
   "JavaScript": 198179,
-  "Jupyter Notebook": 970843,
+  "Jupyter Notebook": 215937,
   "Just": 2002,
   "Kotlin": 4574,
   "Makefile": 952,
   "PLpgSQL": 4547,
-  "Python": 3317043,
+  "Python": 3423834,
   "Shell": 2398,
   "TypeScript": 1368207
  },
@@ -441,7 +442,7 @@
    "html_url": "https://github.com/ak-rahul/ak-rahul",
    "language": "Python",
    "name": "ak-rahul",
-   "pushed_at": "2026-12-31T10:56:06Z"
+   "pushed_at": "2027-01-01T23:11:09Z"
   },
   {
    "created_at": "2026-08-16T10:05:13Z",
@@ -489,7 +490,7 @@
    "html_url": "https://github.com/ak-rahul/DrRepo",
    "language": "Python",
    "name": "DrRepo",
-   "pushed_at": "2026-12-25T14:24:25Z"
+   "pushed_at": "2027-01-01T22:51:22Z"
   },
   {
    "created_at": "2026-12-06T08:51:18Z",
@@ -519,9 +520,9 @@
    "created_at": "2026-11-29T08:21:13Z",
    "description": "Kaggle competitions, hackathons and practice: code, validation write-ups and what didn't work.",
    "html_url": "https://github.com/ak-rahul/kaggle-arena",
-   "language": "Jupyter Notebook",
+   "language": "Python",
    "name": "kaggle-arena",
-   "pushed_at": "2026-12-15T12:58:48Z"
+   "pushed_at": "2027-01-01T11:56:14Z"
   },
   {
    "created_at": "2026-01-12T17:53:44Z",
